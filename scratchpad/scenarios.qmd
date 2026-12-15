@@ -1,0 +1,77 @@
+---
+title: "Scenarios"
+format: html
+editor: visual
+---
+
+## Scenarios
+
+### Scenario A : Linear additive
+
+$$M = \beta_0 + \beta_1 T + \beta_{2a} X_a + \beta_{2b} X_b + \beta_{2c} X_c + \beta_{2d} X_d + \beta_{2e} X_e + \beta_{2f} X_f + \beta_{2g} X_g + e
+$$
+
+$$
+Y = \theta_0 + \theta_1 T + \theta_2 M + \theta_3 TM + \theta_{4a} X_a + \theta_{4b} X_b + \theta_{4c} X_c + \theta_{4d} X_d + \theta_{4e} X_e + \theta_{4f} X_f + \theta_{4g} X_g + e
+$$
+
+Design matrix: n x 12
+
+$\beta_2$ : 7 x 1
+
+$\theta_4$: 7 x 1
+
+```{r}
+load("../data/dgm_coefs.RData")
+
+betas$beta_2
+
+thetas$theta_4
+
+```
+
+### Scenario B: Two CXC interactions and 2 quadratic
+
+$$
+M = \beta_0 + \beta_1 T + \beta_{2a} X_a + \beta_{2b} X_b + \beta_{2c} X_c + \beta_{2d} X_d + \beta_{2e} X_e + \beta_{2f} X_f + \beta_{2g} X_g + \beta_{2a} X_a X_b + \beta_{2b} X_c X_d + \beta_{2c} X_c^2 +  \beta_{2d} X_d^2 + e
+$$
+
+$$
+Y = \theta_0 + \theta_1 T + \theta_2 M + \theta_3 TM + \theta_{4a} X_a + \theta_{4b} X_b + \theta_{4c} X_c + \theta_{4d} X_d + \theta_{4e} X_e + \theta_{4f} X_f + \theta_{4g} X_g + \theta_{4a} X_a X_b + \theta_{4b} X_c X_d + \theta_{4c} X_c^2 +  \theta_{4d} X_d^2 + e
+$$
+
+```{r}
+as.matrix(c(betas$beta_2, betas$beta_2[1:4, 1]))
+```
+
+```{r}
+as.matrix(c(thetas$theta_4, thetas$theta_4[1:4, 1]))
+```
+
+### Scenario C : Two TxC interactions and 2 quadratic
+
+$$
+M = \beta_0 + \beta_1 T + \beta_{2a} X_a + \beta_{2b} X_b + \beta_{2c} X_c + \beta_{2d} X_d + \beta_{2e} X_e + \beta_{2f} X_f + \beta_{2g} X_g + \beta_{2a} X_a T + \beta_{2b} X_b T + \beta_{2c} X_c^2 +  \beta_{2d} X_d^2 + e
+$$
+
+$$
+Y = \theta_0 + \theta_1 T + \theta_2 M + \theta_3 TM + \theta_{4a} X_a + \theta_{4b} X_b + \theta_{4c} X_c + \theta_{4d} X_d + \theta_{4e} X_e + \theta_{4f} X_f + \theta_{4g} X_g + \theta_{4a} X_a T + \theta_{4b} X_b T + \theta_{4c} X_c^2 +  \theta_{4d} X_d^2 + e
+$$
+
+```{r}
+as.matrix(c(betas$beta_2, betas$beta_2[1:4, 1]))
+```
+
+```{r}
+as.matrix(c(thetas$theta_4, thetas$theta_4[1:4, 1]))
+```
+
+### Scenario D: Four TxC interactions and 4 quadratic
+
+$$
+M = \beta_0 + \beta_1 T + \beta_{2a} X_a + \beta_{2b} X_b + \beta_{2c} X_c + \beta_{2d} X_d + \beta_{2e} X_e + \beta_{2f} X_f + \beta_{2g} X_g + \beta_{2a} X_a T + \beta_{2b} X_b T +  \beta_{2c} X_c T + \beta_{2d} X_d T + \beta_{2a} X_a^2 +  \beta_{2b} X_b^2+ \beta_{2c} X_c^2 +  \beta_{2d} X_d^2 + e
+$$
+
+$$
+Y = \theta_0 + \theta_1 T + \theta_2 M + \theta_3 TM + \theta_{4a} X_a + \theta_{4b} X_b + \theta_{4c} X_c + \theta_{4d} X_d + \theta_{4e} X_e + \theta_{4f} X_f + \theta_{4g} X_g + \theta_{4a} X_a T + \theta_{4b} X_b T +  \theta_{4c} X_c T + \theta_{4d} X_d T + + \theta_{4a} X_a^2 +  \theta_{4b} X_b^2 \theta_{4c} X_c^2 +  \theta_{4d} X_d^2 + e
+$$

@@ -1,0 +1,228 @@
+---
+title: "Data generation"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    toc-location: left
+editor: visual
+---
+
+```{r, warning = FALSE, message = FALSE}
+library(rmpw)
+library(CMAverse)
+library(tidyverse)
+library(mvtnorm)
+
+load("../data/coefs.RData")
+
+#  betas <- list(beta_0 = beta_0, beta_2 = beta_2)
+#  thetas <- list(theta_0 = theta_0, theta_4 = theta_4)
+# # 
+#  save(betas, thetas, file = "../data/dgm_coefs.RData")
+
+means <- c(rep(0, 12))
+
+set.seed(20240905)
+
+n <- 100000
+design_matrix <- rmvnorm(n, mean = means) %>%
+  as.matrix
+
+names(design_matrix) <- c("x_a", "x_b", "x_c", "x_d", "x_e", "x_f", "x_g", "x_h", "x_i", "x_j", "x_k", "x_l")
+
+covs <- matrix(means, ncol = 1)
+covs
+```
+
+## Continuous mediator and continuous outcome
+
+### No Treatment by Covariate Interaction
+
+$$
+E[M|a,c] = \beta_0 + \beta_1a + \mathbf{\beta_2' c}
+$$
+
+$$
+E[Y|a,m,c] = \theta_0 + \theta_1 a + \theta_2m + \theta_3 am + \mathbf{\theta_4' c}
+$$
+
+Parameters to be derived:
+
+$$
+\theta_2 = \frac{3NIE}{4\beta_1}
+$$
+
+$$
+\theta_3 = \frac{1}{3\theta_2 ^2}
+$$
+
+$$
+\theta_1 = NDE - \theta_3 \left(\beta_0 + E(\mathbf{\beta_2' c})\right)
+$$
+
+Predetermined:
+
+```{r}
+nie <- .2
+nde <- .1
+beta_1 <- .1
+
+beta_0
+beta_2
+
+theta_0
+theta_4
+```
+
+Ones to be derived:
+
+```{r}
+theta_2 <- (3 * nie) / (4 * beta_1)
+theta_3 <- 1 / (3 * theta_2 ^2 )
+
+# the population mean c is the population mean 
+theta_1 <- as.numeric(nde - theta_3 * (beta_0 + t(beta_2) %*% covs))
+```
+
+Generate data:
+
+```{r}
+set.seed(20240904)
+trt <- rbinom(n = n, 1, 0.5)
+M <- beta_0 + beta_1 * trt + design_matrix %*% beta_2 + rnorm(n)
+Y <- theta_0 + theta_1 * trt + theta_2 * M + theta_3 * trt * M + design_matrix %*% theta_4 + rnorm(n)
+
+data <- design_matrix %>%
+  as_tibble() 
+
+names(data) <- c("x_a", "x_b", "x_c", "x_d", "x_e", "x_f", "x_g", "x_h", "x_i", "x_j", "x_k", "x_l")
+
+data <- data %>%
+    mutate(trt = trt, 
+           M = M[, 1],
+           Y = Y[, 1])
+
+glimpse(data)
+```
+
+Check what the NIE and NDE are from the regression-based method:
+
+```{r, message = FALSE, warning = FALSE, cache = FALSE, comment = FALSE}
+  reg_res <- cmest(
+    data = data,
+    model = "rb", # regression based
+    outcome = "Y",
+    exposure = "trt",
+    mediator = "M",
+    basec = c("x_a", "x_b", "x_c", "x_d", "x_e", "x_f", "x_g", "x_h", "x_i", "x_j", "x_k", "x_l"),
+    EMint = TRUE, # exposure mediator interaction yes
+    mreg = list("linear"),
+    yreg = "linear",
+    astar = 0, # control value for exposure
+    a = 1, # active value for exposure
+    mval = list(1), # value for each mediator at which the variable is control - does it matter if it is continuous
+    estimation = "paramfunc",
+    inference = "bootstrap"
+  )
+  
+reg_res_clean <- data.frame(
+      estimate = reg_res$effect.pe[c("pnde", "tnie")],
+      se = reg_res$effect.se[c("pnde", "tnie")],
+      ci_low = reg_res$effect.ci.low[c("pnde", "tnie")],
+      ci_high = reg_res$effect.ci.high[c("pnde", "tnie")],
+      pval = reg_res$effect.pval[c("pnde", "tnie")],
+      param = c("Natural Direct Effect", "Natural Indirect Effect"),
+      method = rep("Regression", 2))
+
+reg_res_clean
+```
+
+### Treatment by Covariate Interaction
+
+$$
+E[M|a,c] = \beta_0 + \beta_1a + \mathbf{\beta_2' c_1} + \mathbf{\beta_3' c_2a}
+$$
+
+$$
+E[Y|a,m,c] = \theta_0 + \theta_1 a + \theta_2m + \theta_3 am + \mathbf{\theta_4' c_3} + \mathbf{\theta_5' c_4 a}
+$$
+
+Parameters to be derived:
+
+$$
+\theta_2 = \frac{3NIE}{4(\beta_1 + E(\mathbf{\beta_3' c_2})}
+$$
+
+$$
+\theta_3 = \frac{1}{3\theta_2 ^2}
+$$
+
+$$
+\theta_1 = NDE - \theta_3 \left(\beta_0 + E(\mathbf{\beta_2' c_1})\right) - E(\mathbf{\theta_5' c_4})
+$$
+
+Predetermined:
+
+```{r}
+nie <- .2
+nde <- .1
+beta_1 <- .1
+
+
+beta_0
+beta_2
+beta_3 <- beta_2
+
+theta_0
+theta_4
+theta_5 <- theta_4
+```
+
+Ones to be derived:
+
+```{r}
+# check this calculation 
+theta_2 <- (3 * nie) / (4 * beta_1 + t(beta_3) %*% covs)
+theta_3 <- 1 / (3 * theta_2 ^2 )
+
+# the population mean c is the population mean 
+# question are c2 c3 c4 the same?
+theta_1 <- nde - theta_3 * (beta_0 + t(beta_2) %*% covs) - (t(theta_5) %*% covs)
+```
+
+## Binary mediator and continuous outcome
+
+### No Treatment by Covariate Interaction
+
+$$
+logit[P(M = 1|a,c)] = \beta_0 + \beta_1a + \mathbf{\beta_2' c}
+$$
+
+$$
+E[Y|a,m,c] = \theta_0 + \theta_1 a + \theta_2m + \theta_3 am + \mathbf{\theta_4' c}
+$$
+
+Parameters to be derived:
+
+$$
+\theta_2 = \frac{3NIE}{4(\mu_1 - \mu_0)}
+$$
+
+$$
+\theta_3 = \frac{1}{3\theta_2 ^2}
+$$
+
+$$
+\theta_1 = NDE - \theta_3 \mu_0
+$$
+
+where
+
+$$
+\mu_1 =  \int \frac{exp\left(\beta_0 + \beta_1 + \mathbf{\beta_2'c} \right)}{1 + exp\left(\beta_0 + \beta_1 +  \mathbf{\beta_2'c} \right)} \,f(\mathbf{c})d\mathbf{c} 
+$$
+
+$$
+\mu_0 =  \int \frac{exp\left(\beta_0 + \mathbf{\beta_2'c} \right)}{1 + exp\left(\beta_0 +  \mathbf{\beta_2'c} \right)} \,f(\mathbf{c})d\mathbf{c} 
+$$

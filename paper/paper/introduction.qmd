@@ -1,0 +1,54 @@
+---
+title: "Introduction"
+output: pdf_document
+bibliography: bibliography.bib
+editor: visual
+---
+
+Researchers are not only interested in the effect of some treatment on the outcome but also the mechanism by which the treatment effects the outcome.
+
+Traditional approach is ... The traditional approach poses several limitations. Treatment by mediator interaction and functional form.
+
+## Introduction to Causal Mediation
+
+### Estimands
+
+### Assumptions
+
+#### Strongly ignorable treatment assingment
+
+The strong ignorability assumption has two parts: ignorability and positivity. Ignorability assumption requires that the potential outcomes and mediator values are independent of treatment conditional on the pre-treatment covariates. All confounders in the treatment mediator path and treatment outcome path are observed.
+
+$$\{Y_{i}(t',m),M_{i}(t)\} ⫫ T_{i}|\mathbf{X_{i}}=x$$
+
+Moreover, to adequately condition on the pre-treatment confounders, the positivity assumption states that there must be some treated and some comparison units in every level defined by the pre-treatment covariates:
+
+$$0<Pr(T_{i}=t|\mathbf{X_{i}}=x)<1$$
+
+#### Strongly ignorable mediator value assignment
+
+All confounders in the mediator outcome path are observed.
+
+$$Y_{i}(t',m)⫫M_{i}(t)|T_{i}=t,\mathbf{X_{i}}=x$$
+
+$$0<Pr(M_{i}(t)=m|T_{i}=t,\mathbf{X_{i}}=x)<1$$
+
+### Modern Methods
+
+Regression based methods
+
+Simulation based methods
+
+Weighting methods
+
+Imputation based methods
+
+### Prior Methodological Studies
+
+Very few prior methodological studies have examined various methods available for causal mediation analysis.
+
+@hong2015ratio conducted simulation studies to examine different versions of the RMPW method. The authors generated datasets with a binary treatment, binary mediator, and a continuous outcome with three standard normal independent covariates. The authors also changed the functional form of the model when generating the mediator based on the covariates and the treatment condition, including interaction terms and non-linearity. The studies compared a naive implementation of RMPW with parametric and non-parametric implementations. The results showed that both parametric and non-parametric RMPW procedures reduce bias greatly when the propensity score model is correctly specified. However, in conditions where the model is not correctly specified, the non-parametric RMPW reduced bias much more compared to the parametric RMPW procedure.
+
+@schuster2023causal compared regression-based, weighting-based, simulation-based and imputation-based approaches to causal mediation analysis. For the simulation study, the authors generated a continuous treatment, a binary mediator, and a continuous outcome. They did not generate the outcome or mediator based on any confounding variables. They varied sample sizes. The results showed that relative bias and mean squared error (MSE) decreased as sample size increased for all methods. Further, the regression-based approach performed better than the simulation based approach in terms of relative bias and MSE, and the weighting-based approach performed worse than the other approaches.
+
+@hong2015ratio only compared different variations of the RMPW method. @schuster2023causal is the only paper that we know of that compared different methods available for causal mediation analysis. However, the simulation study poses many limitations. The authors did not generate any covariates or confounders. While the treatment may be randomized, it is highly unlikely that there would be no confounders in the mediator outcome path. Furthermore, the different methods are deigned to handle functional form differently.

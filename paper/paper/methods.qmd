@@ -1,0 +1,108 @@
+---
+title: "Methods"
+output: pdf_document
+bibliography: bibliography.bib
+editor: visual
+---
+
+We conducted a Monte Carlo simulation study to examine the performance of modern causal mediation methods that are available and compare them to the traditional path analysis methods. We particularly examined regression based methods, simulation based methods, weighting based methods and imputation based methods. We evaluated these methods in terms of how well they recover the true NIE and NDE. We examined the performance of these methods in terms of bias, root mean squared error (RMSE), 95% confidence interval coverage, power and Type 1 error rate. We programmed in simulations in R Version 4.3.0 and executed them using the cluster computing system at the University of Pittsburgh. We used the `MASS` package for data generation, `tidyverse` set of packages for data munging, `simhelpers` package for organizing the simulation study, and `future` and `furrr` packages to set up parallel processing [@MASS; @furrr; @future; @simhelpers; @tidyverse]. In this section, we detail the data generation process, estimation methods, experimental design, and performance criteria for the simulation study.
+
+## Data Generation
+
+We simulated data resembling thatfrom a individual randomized-controlled trial, with a binary treatment, a continuous mediator and a continuous outcome. The mediator and outcome values were generated as a function of several covariates with varying degrees of functional form specifications.
+
+### Covariates
+
+Simulation studies often are limited due to the lack of resemblance to real-world data. To mitigate this issue, we simulated covariates based on data from a real RCT. The data we used is from the Riverside site of the National Evaluation of Welfare-to-Work Strategies (NEWSS) study. <!--# add citation here -->The study examined whether the impact of participation in an employment program on maternal depression was mediated by being employed within two years.
+
+The Riverside data, available from the `rmpw` package, contains 694 records and 12 covariates (5 binary and 7 continuous) [@rmpw]. We selected seven continuous variables from the Riverside data, standardized them, and calculated the covariance matrix of those variables. Setting the means as 0 and using the covariance matrix from the Riverside data, we generated 7 multivariate normal continuous covariates [@MASS]. We then converted 3 of those 7 variables to binary variables using median splits. In the end, we generated 4 continuous and 3 binary variables.
+
+### Treatment Indicator
+
+We generated a treatment indicator following a random Bernoulli distribution, emulating treatment indicator from an individual randomized controlled trial.
+
+### Mediator and Outcome
+
+We generated a continuous mediator as a function of the treatment indicator and the covariates. We changed the functional forms of the mediator and outcome models. In some conditions, we included main effects of covariates or included covariate by covariate interaction terms and squared terms. In other conditions we included treatment by covariate interaction terms. We included conditions where only the mediator model had complex functional form and conditions where only the outcome model had complex form.
+
+In conditions were there were no treatment by covariate interactions, we generated the mediator values as follows:
+
+$$
+M_i = \beta_0 + \beta_1 T_i + \mathbf{X_i \beta_2} + e_i
+$$
+
+Here, $M_i$ indicates the mediator value for unit $i$, $T_i$ indicates the treatment indicator, $X_i$ indicates the general design matrix including covariates, covariate by covariate interaction terms and squared terms, and $e_i$ indicates a random normal error term mean of 0 and standard deviation of 1.
+
+In conditions where there were treatment by covariate interactions, we generated the mediator values as follows:
+
+$$
+M_i = \beta_0 + \beta_1 T_i + \mathbf{X_i \beta_2} + \mathbf{W_i \beta_3} + e_i
+$$
+
+Here, $W_i$ is a matrix containing interaction of treatment and covariates. <!--# just writing it this way for now  let me know if there is a better way to depict this -->
+
+We generated the outcome values under similar conditions. All outcomes models included treatment by mediator interaction terms. In conditions were there were no treatment by covariate interactions, we generated the outcome values as follows:
+
+$$
+Y_i = \theta_0 + \theta_1 T_i + \theta_2 M_i + \theta_3 T_i M_i + \mathbf{X_i \theta_4} + e_i
+$$
+
+In conditions where there were treatment by covariate interactions, we generated the outcome values as follows:
+
+$$
+Y_i = \theta_0 + \theta_1 T_i + \theta_2 M_i + \theta_3 T_i M_i + \mathbf{X_i \theta_4} + \mathbf{W_i \theta_5} + e_i
+$$
+
+Some $\mathbf{\beta}$ and $\mathbf{\theta}$ coefficients used to generate the mediator and outcome values were derived given some pre-specified coefficients and pre-specified NIE and NDE. These equations are based on derivations from @valeri2013. Details on the equations used to calculate the coefficients are in Appendix X.
+
+## Estimation Methods
+
+We examined the performance of four methods. <!--# Tetsuya write about implementation of the methods in R with citations -->
+
+## Experimental Design
+
+Table X lists the conditions that we examined in this study, including sample size, type of mediator, type of outcome, degree of functional form deviation, true value of NIE, and true value of NDE. The parameters were fully crossed, for a total of ... conditions. For each condition, we simulated 2000 datasets.
+
++-------------------------------------+-------------------------------------------------------------------------------------------------------+
+| Condition                           | Values                                                                                                |
++=====================================+=======================================================================================================+
+| Sample Size                         | 500, 1000                                                                                             |
++-------------------------------------+-------------------------------------------------------------------------------------------------------+
+| Degree of functional form deviation | Scenario A = linear additive effects                                                                  |
+|                                     |                                                                                                       |
+|                                     | Scenario B = two covariate by covariate interactions and two squared terms                            |
+|                                     |                                                                                                       |
+|                                     | Scenario B_m = Same as Scenario B but only the mediator model includes interactions and squared terms |
+|                                     |                                                                                                       |
+|                                     | Scenario B_o = Same as Scenario B but only the outcome model includes interactions and squared terms  |
+|                                     |                                                                                                       |
+|                                     | Scenario C = two treatment by covariate interactions and two squared terms                            |
+|                                     |                                                                                                       |
+|                                     | Scenario C_m = Same as Scenario C but only the mediator model includes interactions and squared terms |
+|                                     |                                                                                                       |
+|                                     | Scenario C_o = Same as Scenario C but only the outcome model includes interactions and squared terms  |
+|                                     |                                                                                                       |
+|                                     | Scenario D = four treatment by covariate interactions and four squared terms                          |
+|                                     |                                                                                                       |
+|                                     | Scenario D_m = Same as Scenario D but only the mediator model includes interactions and squared terms |
+|                                     |                                                                                                       |
+|                                     | Scenario D_o = Same as Scenario D but only the outcome model includes interactions and squared terms  |
++-------------------------------------+-------------------------------------------------------------------------------------------------------+
+| True NIE & NDE (NIE, NDE)           | (0, 0),                                                                                               |
+|                                     |                                                                                                       |
+|                                     | (0.04, 0.16), (0.16, 0.04),                                                                           |
+|                                     |                                                                                                       |
+|                                     | (0.1, 0.4), (0.4, 0.1),                                                                               |
+|                                     |                                                                                                       |
+|                                     | (0.16, 0.64), (0.64, 0.16)                                                                            |
++-------------------------------------+-------------------------------------------------------------------------------------------------------+
+
+We set the value of the sample size to 500 and 1000 to capture realistic sample sizes found in RCTs. We fixed the treatment type to binary as most treatment in education research tend to be binary (for example, intervention versus business as usual). We also set the mediator and outcome value as continuous. We acknowledge that it is common to have binary mediators and outcomes in education research and plan to do further simulations to examine such conditions. <!--# update this if we decide to run more sims with binary mediator -->
+
+For the functional form scenarios, we took inspiration from the scenarios examined in [@lee2010improving] and created scenarios with increasing complexity. Note that Scenarios C and D also include treatment by covariate interaction terms. We also examined scenarios where only the mediator model or only the outcome model is mis-specified. Some methods we are examining rely on the mediation model and some on the outcome model being specified correctly. We are examining these scenarios to test the robustness of the causal mediation methods to misspecification of both the mediation and outcome models.
+
+Furthermore, we set the pairs of true NIE and true NDE values so they add up to total effect of 0, 0.2, 0.5, and 0.8 which are the standard benchmarks for no, small, medium and high standardized effect sizes based on Cohen's $d$. <!--# add citation here -->
+
+## Performance Criteria
+
+We evaluated the performance of these methods in terms of absolute bias, root mean squared error (RMSE), 95% confidence interval coverage, power and Type 1 error rate. Bias was calculated as the average difference between the estimate and the true value of the parameter. RMSE is a measure of the accuracy of the estimator and captures both bias and variance of the estimator. We calculated the coverage rate as the proportion of confidence intervals that captured the true parameter. Rejection rate was calculated as the proportion of times the p-value was below 0.05 alpha level. The conditions where the true NIE and NDE are 0 will give us information about Type 1 error rates whereas the conditions where the true NIE and NDE are not 0 will give us information about power.

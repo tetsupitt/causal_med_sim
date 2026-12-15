@@ -1,0 +1,311 @@
+---
+title: "BARR_mediation"
+toc: true
+format: 
+  html:
+    embed-resources: true
+editor: visual
+---
+
+```{r}
+library(naniar)
+library(Hmisc)
+library(mediation)
+library(dplyr)
+library(ggplot2)
+library(purrr)
+options(scipen=999)
+```
+
+## Read and Merge dataset
+
+```{r}
+load("C:/Users/tyamada/OneDrive - AIR/Documents/For Tetsuya/Analytic Files_SEM/Survey_coursefailurerate_c123.Rdata")
+coursefailure<-Survey_Credit_R4
+```
+
+```{r}
+coursefailure=subset(coursefailure, select=c(StLnkID,CourseFailure))
+nrow(coursefailure)
+```
+
+```{r}
+duplicates <- coursefailure[duplicated(coursefailure$StLnkID), ]
+print(duplicates)
+```
+
+```{r}
+#remove duplicates
+coursefailure <- coursefailure %>%
+  distinct(StLnkID, .keep_all = TRUE)
+nrow(coursefailure)
+```
+
+```{r}
+load("C:/Users/tyamada/OneDrive - AIR/Documents/For Tetsuya/Analytic Files_SEM/Survey_Credit_R4_c123.Rdata")
+nrow(Survey_Credit_R4)
+```
+
+```{r}
+duplicates <- Survey_Credit_R4[duplicated(Survey_Credit_R4$StLnkID), ]
+print(duplicates)
+```
+
+```{r}
+#remove duplicates
+Survey_Credit_R4 <- Survey_Credit_R4 %>%
+  distinct(StLnkID, .keep_all = TRUE)
+nrow(Survey_Credit_R4)
+```
+
+```{r}
+Survey_Credit_R4 <-merge(Survey_Credit_R4,coursefailure, by="StLnkID",all=TRUE)
+nrow(Survey_Credit_R4)
+```
+
+## Descriptive statistics
+
+```{r}
+nrow(Survey_Credit_R4)
+#n=3383
+```
+
+```{r}
+vis_miss(Survey_Credit_R4)
+#missing rate for some variables is over 20%
+```
+
+Removed EngagSEL, SOB, and Grit from the mediator list because of their weak correlations with treatment
+
+```{r}
+data=subset(Survey_Credit_R4, select=c(Treat,Perc_Total,CourseFailure,S1.Expt, S3.Spprt,Female, Minrty, ELL, SPED, FRLP, PreMath, PreRead, Cohort))
+```
+
+```{r}
+apply(data, 2, table)
+```
+
+n=3385 <br> Cohort 1: 1051 <br> Cohort 2: 775 <br> Cohort 3: 1559 <br>
+
+Correlation matrix
+
+```{r}
+correlation=rcorr(as.matrix(data))
+correlation
+```
+
+Correlation matrix by cohort
+
+```{r}
+data_list <- split(data, data$Cohort)
+correlation_matrices <- lapply(data_list, function(sub_data) {
+    rcorr(as.matrix(sub_data[ , !(names(sub_data) %in% 'Cohort')]))
+})
+correlation_matrices
+```
+
+It looks like the treatment-mediator and mediator-treatment associations are similar across three cohorts.However, the treatment-outcome association is weaker among cohort 2 (correlation coefficient=0.05 and statistically insignificant). The effect is bigger for cohort 3.
+
+## List-wise deletion
+
+What if missing values are list-wise deleted?
+
+```{r}
+clean_data <- na.omit(data)
+nrow(clean_data)
+#2135
+```
+
+```{r}
+apply(clean_data, 2, table)
+```
+
+After deletion <br> n=2128 <br> Cohort 1: 473 <br> Cohort 2: 606 <br> Cohort 3: 1049
+
+Original sample size <br> n=3385 <br> Cohort 1: 1051 <br> Cohort 2: 775 <br> Cohort 3: 1559 <br>
+
+Correlation matrix by cohort
+
+```{r}
+data_list2 <- split(data, clean_data$Cohort)
+correlation_matrices2 <- lapply(data_list2, function(sub_data) {
+    rcorr(as.matrix(sub_data[ , !(names(sub_data) %in% 'Cohort')]))
+})
+correlation_matrices2
+```
+
+All treatment-outcome correlations are positive and significant even for cohort 2.
+
+## Histogram
+
+```{r}
+# List of variables to plot
+vars_to_plot <- c("Perc_Total","S1.Expt","S3.Spprt","PreRead","PreMath")
+
+# Function to create and save histogram
+plot_histogram <- function(var_name) {
+  p <- ggplot(clean_data, aes_string(x = var_name)) +
+    geom_histogram(binwidth = 1, fill = "lightgray", color = "darkgray", alpha = 0.7) +
+    labs(title = paste("Histogram of", var_name), x = var_name, y = "Frequency") +
+    theme_minimal(base_size = 15) +
+    theme(
+      panel.background = element_rect(fill = "white", color = "white"),
+      plot.background = element_rect(fill = "white", color = "white"),
+      panel.grid.major = element_line(color = "gray"),
+      panel.grid.minor = element_line(color = "lightgray")
+    )
+  # Save the plot
+  ggsave(paste0(var_name, "_histogram.png"), plot = p)
+}
+
+# Apply the function to each variable
+walk(vars_to_plot, plot_histogram)
+```
+
+## Standardize continuous variables
+
+In standardizing mediators and outcomes, I used the standard deviation of the control condition because the intervention may have affected the variation in mediator and outcome among the treatment group. For Pretreatment continuous covariates, I use the pooled standard deviation for standardization.
+
+```{r}
+vars_to_standardize <- c("Perc_Total","S1.Expt","S3.Spprt")
+```
+
+```{r}
+for (var in vars_to_standardize) {
+  control_sd <- sd(clean_data[[var]][clean_data$Treat == 0])
+  mean <- mean(clean_data[[var]])
+  clean_data[[paste0(var, "_std")]] <- (clean_data[[var]] - mean) / control_sd
+}
+
+# View the standardized variables
+print(clean_data)
+```
+
+```{r}
+vars_to_standardize2 <- c("PreRead","PreMath")
+```
+
+```{r}
+for (var in vars_to_standardize2) {
+  sd <- sd(clean_data[[var]])
+  mean <- mean(clean_data[[var]])
+  clean_data[[paste0(var, "_std")]] <- (clean_data[[var]] - mean) / sd
+}
+
+# View the standardized variables
+print(clean_data)
+```
+
+```{r}
+apply(clean_data, 2, table)
+```
+
+## Output data as csv
+
+```{r}
+write.csv(clean_data, "C:/Users/tyamada/OneDrive - AIR/Documents/For Tetsuya/Analytic Files_SEM/clean_data.csv", row.names = FALSE)
+```
+
+## Variable list
+
+Treatment:Treatment <br> Mediator:S1.Expt_std S3.Spprt_std (Expectation & Rigor, Supportive Relationship) <br> Outcome:Perc_Total_std (the percentage of total core courses earned: 0-1), CourseFailure <br> Pre-treatment Covariates:Female, Minrty (Minority), ELL (ELL status), SPED (Special education status), FRLP (Free or reduced price lunch status), PreMath_std, PreRead_std <br> Cohort indicator: Cohort
+
+Please note that there are three cohorts in the BARR study. <br> Please remove one of the pre-treatment performance (either math or reading) if one is sufficient.
+
+## Preliminary mediation analysis by Imai's method
+
+Please note that I used non-standardized measures here. 1. Course earned <br> 1.1. Mediator: S1.Expt
+
+```{r}
+#Mediator model
+l.m = glm(S1.Expt ~ Treat + Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data) 
+summary(l.m)
+```
+
+```{r}
+#Outcome model
+#added t-by-m interaction
+l.y = lm(Perc_Total  ~ Treat * S1.Expt +  Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data) 
+summary(l.y)
+```
+
+```{r}
+set.seed(1) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l.m, l.y, treat = "Treat", mediator = "S1.Expt")
+```
+
+```{r}
+summary(med)
+```
+
+1.2. Mediator: S3.Spprt
+
+```{r}
+#Mediator model
+l.m = glm(S3.Spprt ~ Treat + Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data) 
+summary(l.m)
+```
+
+```{r}
+#Outcome model
+#added t-by-m interaction
+l.y = lm(Perc_Total  ~ Treat * S3.Spprt +  Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data) 
+summary(l.y)
+```
+
+```{r}
+set.seed(1) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l.m, l.y, treat = "Treat", mediator = "S3.Spprt")
+```
+
+```{r}
+summary(med)
+```
+
+2.  Course failure <br> 2.1. Mediator: S1.Expt
+
+```{r}
+#Mediator model
+l.m = glm(S1.Expt ~ Treat + Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data) 
+summary(l.m)
+```
+
+```{r}
+#Outcome model
+#added t-by-m interaction
+l.y = lm(CourseFailure  ~ Treat * S1.Expt +  Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data, family=binomial) 
+summary(l.y)
+```
+
+```{r}
+set.seed(1) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l.m, l.y, treat = "Treat", mediator = "S1.Expt")
+```
+
+```{r}
+summary(med)
+```
+
+2.2. Mediator: S3.Spprt
+
+```{r}
+#Mediator model
+l.m = glm(S3.Spprt ~ Treat + Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data) 
+summary(l.m)
+```
+
+```{r}
+#Outcome model
+#added t-by-m interaction
+l.y = lm(CourseFailure  ~ Treat * S3.Spprt +  Female+Minrty+ELL+SPED+FRLP+PreMath+PreRead, data = clean_data,family=binomial) 
+summary(l.y)
+```
+
+```{r}
+set.seed(1) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l.m, l.y, treat = "Treat", mediator = "S3.Spprt")
+```
+
+```{r}
+summary(med)
+```

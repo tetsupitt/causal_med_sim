@@ -1,0 +1,233 @@
+---
+title: "Causal Mediation Outline"
+format: docx
+editor: visual
+---
+
+## Introduction
+
+-   Introduction to causal mediation
+
+    -   Researches are interested not only in effect of some treatment on outcome but the mechanism by which the treatment affects the outcome
+
+    -   Tricky to analyze as the mediator value is usually not randomized so need to account for confounding
+
+    -   Perhaps include a running example here to demonstrate concepts
+
+-   Traditional approach path analysis
+
+    -   Explanation of what it is
+
+    -   Limitations of traditional approach
+
+        -   Not a causal framework
+
+        -   Can't include treatment by mediator interaction
+
+        -   Issues when there are other functional form deviations?
+
+-   Introduction to causal mediation
+
+    -   Description of what it is
+
+    -   Estimands
+
+    -   Assumption - sequential ignorability
+
+    -   Theoretical background on modern causal mediation approaches
+
+        -   Regression based (VanderWeele & Vanstellandt, 2009)
+
+            -   Extension of traditional method
+
+            -   Allows for treatment by mediator interaction and
+
+            -   Controlling for confounding variables
+
+            -   Run series of regression and use derivations by VanderWeele and Vansteelandt (2009) and Valerie and VanderWeele (2013) to estimate the NIE and NDE
+
+            -   But because we have to run regressions , this method is vulnerable to model misspecification (of either the mediator model or the outcome model
+
+        -   Simulation based methods (Imai, Keele, and Tingley, 2010; Imai, Keele, and Yamamoto, 2010)
+
+            -   Simulate potential outcomes to estimate NDE and NIE (Imai, Keele, and Tingley, 2010; Imai, Keele, and Yamamoto, 2010)
+
+            -   More flexible than regression-based method because it does not depend on a model
+
+        -   RMPW (Hong et al., 2015) 
+
+            -   Does not rely on outcome model only on mediator model (Hong et al., 2015) 
+
+            -   Estimate propensity scores for mediator and calculate inverse propensity weights
+
+            -   Estimate NIE and NDE using weighted mean contrasts of the outcome
+
+        -   Imputation based methods
+
+            -   Does not require a mediator model (Vansteelandt et al., 2012)
+            -   Impute potential outcome with observed outcome or by predicting what the potential outcome for the counterfactual condition would be based on an outcome model
+            -   Estimate NIE and NDE by regressing potential outcomes on treatment and covariates
+
+### Prior Methodological Studies
+
+-   Hong, Deutsch & Hill (2015)
+
+    -   Data generation
+
+        -   Binary treatment, binary mediator, continuous outcome
+
+        -   3 standard normal independent covariates
+
+        -   sample size - 800 vs 5000
+
+        -   Functional form - different specifications
+
+    -   Methods compared: naive RMPW, parametric RMPW, non-parametric RMPW
+
+    -   Performance - bias, sampling variability, mean square error, bias in se estimate
+
+    -   Key takeaway - non parametric RMPW reduced bias under functional form violation
+
+    -   Did not include: other methods
+
+-   Schuster et al (2022)
+
+    -   Data generation
+
+        -   Continuous standard normal exposure and binary mediator
+
+            -   mediator only conditional on exposure
+
+        -   Continuous outcome
+
+        -   Sample size - 200, 500, 1000, 1500
+
+        -   Performance criteria - relative bias, RMSE
+
+    -   Did not include: covariates, functional form violation
+
+-   Rudolph, Goin, Stuart (2020)
+
+    -   (Add information about the sim here)
+
+### Current Study
+
+-   There hasn't been a comprehensive methodological study comparing all methods available under realistic and complex data generation model
+    -   Previous studies have been smaller in scale
+    -   Only comparing a few of the methods like Hong et al (2015)
+    -   Schuster et al (2022) did not include covariates and functional form deviations
+
+## Application
+
+-   Add information here about the applied analysis
+
+## Methods
+
+### Data Generation
+
+-   We generated data assuming single level randomized experiment with two treatment groups
+
+-   Covariates
+
+    -   We using covariates based on covariance structure from a real-life data so that the distributions are realistic
+    -   Generated multivariate normal data (4 continuous, 3 binary)
+
+-   Mediator
+
+    -   We generated continuous mediator
+
+    -   as a function of the treatment indicator and covariates
+
+    -   with various degrees of functional form specification
+
+    -   Include formulas and all here
+
+-   Outcome
+
+    -   We generated continuous outcome
+
+    -   as a function of treatment indicator and covariates and outcomes
+
+    -   with various degrees of functional form specification
+
+    -   Include formulas and all here
+
+### Estimation Methods
+
+-   Traditional approach
+
+    -   (Add how we implemented this in R using which package for all of these methods)
+
+-   Regression based
+
+-   Simulation based using mediation package in R
+
+-   Weighting based using rmpw package in R
+
+-   Imputation based
+
+### Experimental Design
+
++-------------------------------------+------------------------------------------------------------------------------+
+| Condition                           | Values                                                                       |
++=====================================+==============================================================================+
+| Sample Size                         | 500, 1000                                                                    |
++-------------------------------------+------------------------------------------------------------------------------+
+| Degree of functional form deviation | Scenario A = linear additive effects                                         |
+|                                     |                                                                              |
+|                                     | Scenario B = two covariate by covariate interactions and two squared terms   |
+|                                     |                                                                              |
+|                                     | Scenario C = two treatment by covariate interactions and two squared terms   |
+|                                     |                                                                              |
+|                                     | Scenario D = four treatment by covariate interactions and four squared terms |
++-------------------------------------+------------------------------------------------------------------------------+
+| True NIE & NDE (NIE, NDE)           | (0, 0),                                                                      |
+|                                     |                                                                              |
+|                                     | (0.04, 0.16), (0.16, 0.04),                                                  |
+|                                     |                                                                              |
+|                                     | (0.1, 0.4), (0.4, 0.1),                                                      |
+|                                     |                                                                              |
+|                                     | (0.16, 0.64), (0.64, 0.16)                                                   |
++-------------------------------------+------------------------------------------------------------------------------+
+
+-   Add brief description of the conditions and why we selected them
+
+-   Add how many iterations we are running
+
+### Performance Criteria
+
+We are evaluating the methods in terms how how well they recover the true NIE and NDE. The performance criteria includes:
+
+-   Bias - measuring whether an estimator lies above or below the true parameter
+
+-   Root Mean Squared Error (RMSE) - measuring the accuracy
+
+-   95% Confidence interval coverage - proportion of intervals containing the true parameter
+
+-   Power and Type 1 error rate - rejection rate
+
+## Results
+
+-   Bias
+
+    -   For each of these we will add graphs and explanation
+
+-   RMSE
+
+-   Coverage
+
+-   Power and Type 1 error rate
+
+## Discussion
+
+-   Overall takeaways
+
+-   Limitations
+
+    -   We are only looking at single level data, future studies need to examine how this works for multi-level data
+
+    -   Did not examine missing data missing data
+
+    -   Types of outcome and mediator examined
+
+-   Directions for future study

@@ -1,0 +1,1303 @@
+---
+title: "Causal Mediation Analysis"
+author: "Tetsuya Yamada"
+date: "`r Sys.Date()`"
+format:
+  html:
+    toc: true
+    toc-location: left
+    fig-cap-location: top
+    html-math-method: mathml
+    embed-resources: true
+    self-contained-math: true
+bibliography: references.bib
+description: |
+  Summary of causal mediation analysis using R packages.
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+```{r, warning = FALSE, message = FALSE}
+#| label: install-packages
+#| include: false
+installed.packages("mediation")
+installed.packages("rmpw")
+installed.packages("medflex")
+#devtools::install_github("BS1125/CMAverse")
+```
+
+```{r, warning = FALSE, message = FALSE}
+#| label: load-packages
+#| include: false
+
+library(tidyverse)
+library(palmerpenguins)
+library(diagram)
+library(cowplot)
+library(ggplot2)
+library(kableExtra)
+```
+
+## Introduction of Causal Mediation Analysis
+
+Mediation analysis uncovers the underlying mechanism by which the
+treatment generates an impact on an outcome [@qin_introduction_2024]. It
+answers the question of *how* or *why* treatment works
+[@baron_moderatormediator_1986]. Mediation analysis is gaining
+increasing popularity. As the figure in [@nguyen_clarifying_2021] shows,
+the number of articles in Google Scholar and PsycINFO that contain
+"mediation analysis" in the title or text have been rapidly increasing.
+
+<br> ![](figure1.png)
+
+Although mediation analysis has been used in the past, it has become
+more accessible thanks to the recent theoretical and methodological
+development [@nguyen_clarifying_2021]. Further, the mediation analysis
+is now encouraged, or even required, by some research funding
+institutions (e.g., [the National Institute of Mental
+Health](https://grants.nih.gov/grants/guide/rfa-files/rfa-mh-17-608.html)
+[@nguyen_clarifying_2021]. Due to the popularity and the demand for
+mediation analysis, researchers are encouraged to understand and
+potentially implement it to address policy and practice questions.
+
+Traditionally, social science researchers conduct mediation analysis
+using path analysis and structural equation modelling
+[@qin_introduction_2024]. However, the traditional path analysis
+approach poses many limitations. One such major limitation of this
+technique is that researchers cannot argue the causality of mediation
+effects due to a lack of the clarification of the underlying assumptions
+[@qin_introduction_2024]. Further, the definition of the mediation
+effect is model-specific but may differ as the mediator and outcome
+model change [@qin_introduction_2024]. Particularly, treatment by
+mediator interaction term cannot be specified in the mediation analysis.
+
+Unlike the traditional approach, causal mediation analysis provides
+general definitions of causal effects including mediation effects based
+on a potential outcomes framework in a model-free manner that clarifies
+the underlying assumptions for making causal conclusions of mediation
+effects [@qin_introduction_2024]. Further, many causal mediation
+analysis tools provide methods to conduct sensitivity analysis to assess
+how a potential violation of underlying assumptions would change the
+original effect estimates and significance. Please read an open access
+article by [Qin
+(2024)](https://link.springer.com/article/10.1007/s12564-024-09962-5) to
+get a better sense of causal mediation analysis.
+
+This document provides on overview of causal mediation analysis
+including identification assumptions and different methods available for
+estimation. The following section overviews the NEWWS dataset that is
+used to illustrate causal mediation analysis approaches. Next, we define
+the causal effects based on the potential outcome framework and clarify
+the assumptions required to identify these effects. Finally, we explain
+four causal mediation analysis approaches with example R code. In the
+end, we summarize the Natural Indirect Effect and the Natural Direct
+Effect across the R packages and discuss pros and cons of these
+packages.
+
+## 1. Running Example Data
+
+The example data we use here is from the National Evaluation of
+Welfare-to-Work Strategies (NEWWS) Riverside study. The data is from the
+[`rmpw`](https://cran.r-project.org/web/packages/rmpw/rmpw.pdf) package
+[@rmpw]. The below is a description of the data.
+
+> Immediately preceding the welfare reform nationwide in the mid-1990s,
+> welfare applicants in Riverside, California, were assigned at random
+> to either a labor force attachment (LFA) program (\[T\] = 1) or a
+> control condition (\[T\] = 0) in an experimental study. The LFA
+> program, with the goal of eventually weaning participants from the
+> welfare system, emphasized seeking and securing employment, offered
+> job search services, and provided incentives including a threat of
+> sanctions should one fail to meet the program requirements, while the
+> control group members were guaranteed cash assistance without the
+> requirement for employment.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(rmpw)
+data(Riverside)
+```
+
+Here is a summary of variables.
+
+-   Treatment (T):
+
+    -   `treat`: Labor Force Attachment (LFA) treatment status (Binary:
+        LFA = 1; control = 0)
+
+-   Mediator (M):
+
+    -   `emp`: Employment status (Binary: Employed=1; Unemployed=0)
+
+-   Outcome (Y):
+
+    -   `trunc_dep12sm2`: Maternal depression (Continuous)
+
+-   Pre-treatment covariates:
+
+    -   `emp_prior`: Pre-treatment employment status
+
+    -   `pqtrunc25`: Preference for taking care of family full time
+        rather than working
+
+    -   `pqtrunc30`: Too many family problems for full-time or part-time
+        job
+
+    -   `pqtrunc49`: Cannot go school training due to too much to do
+
+    -   `pqtrunc50`: Sad past week
+
+    -   `pqtrunc51`: Depressed past week
+
+    -   `pqtrunc52`: Blues past week
+
+    -   `pqtrunc53`: Lonely past week
+
+    -   `hispanic`: Hispanic = 1; otherwise = 0
+
+    -   `nevmar`: Never married = 1; otherwise = 0
+
+    -   `nohsdip`: No high school diploma or GED = 1; otherwise = 0
+
+    -   `AFDC3660`: On AFDC 36 of past 60 months = 1; otherwise = 0
+
+    -   `AFDC0_Y1`: Ever in a situation of not receiving welfare during
+        the first year after randomization = 1; otherwise = 0
+
+As the diagram below shows, the original study hypothesized that the LFA
+intervention increases changes of being employed which subsequently
+reduces the maternal depression level. In this data, we will overview
+the use of causal mediation analysis for single-level (i.e., no
+clustering) randomized controlled trails.
+
+```{r}
+#| echo: false
+data <- c(0, "'+'", 0,
+          0, 0, 0, 
+          "'-'", "", 0)
+M<- matrix (nrow=3, ncol=3, byrow = TRUE, data=data)
+plot<- plotmat (M, pos=c(1,2), 
+                name= c( "Employment","LFA", "Depression"), 
+                box.type = "rect", box.size = 0.12, box.prop=0.5,  curve=0)
+```
+
+## 2. Definition
+
+Under the potential outcomes framework, we can define the potential
+mediator and potential outcomes as functions of the treatment for each
+individual. In the NEWWS example, individual *i* has two potential
+employment status, $M_i(1)$ and $M_i(0)$, which respectively represent
+individual $i$ 's potential employment status if assigned to the LFA
+program and that if assigned to the control group. Although every
+individual has two potential mediators, only one of them is observed.
+Similarly, individual $i$ has two potential maternal depression levels,
+$Y_i(1)$ and $Y_i(0)$. $Y_i(1)$ and $Y_i(0)$ can be alternatively
+expressed as a function of both the treatment and the potential mediator
+under the same treatment condition: $Y_i(1,M_i(1))$ and $Y_i(0,M_i(0))$.
+
+By averaging over all individuals, the total effect (TE) is defined as
+the overall average change in the maternal depression if the treatment
+condition changes from control to LFA condition.
+$$TE = E[Y(1,M(1))] - E[Y(0,M(0))]$$ TE can be decomposed into a Natural
+Indirect Effect (NIE) and a Natural Direct Effect (NDE).
+$$TE = NIE + NDE$$
+
+Natural Indirect Effect (NIE) denotes the effect of the LFA program on
+depression that is transmitted through employment:
+$$NIE = E[Y(1,M(1))] - E[Y(1,M(0))]$$NIE contains the population average
+of the counterfactual outcome for individual $i$, $Y_i(1,M_i(0))$,that
+never exists in reality. This term denotes individual $i$ 's potential
+maternal depression status if they were assigned to the LFA program yet
+conterfactually having the employment status as they would have under
+the control condition.
+
+NIE is the average change in the potential depression level if the
+treatment is fixed at the LFA condition, while the potential employment
+is changed from the level that would be observed under the control
+condition to that under the LFA condition. Some researchers call NIE
+Total Indirect Effect (TIE).
+
+Natural Direct Effect (NDE) denotes the effect of the LFA program on
+depression that is transmitted through all the other possible pathways:
+$$NDE = E[Y(1,M(0))] - E[Y(0,M(0))]$$NDE also contains $Y_i(1,M_i(0))$
+in the definition. NDE is the average change in the potential depression
+level if the treatment condition is changed from the control condition
+to the LFA condition, while the potential employment is held at the
+level that would be observed under the control condition. Some
+researchers call NDE Pure Direct Effect (PDE).
+
+Alternatively, TE can be decomposed into a Pure Indirect Effect (PIE)
+and a Total Direct Effect (TDE). $$TE = PIE + TDE$$
+
+$$PIE = E[Y(0,M(1))] - E[Y(0,M(0))]$$
+$$TDE = E[Y(1,M(1))] - E[Y(0,M(1))]$$Natural treatment-by-mediator
+interaction effect (INT) is defined as the difference between NIE and
+PIE (or the difference between TDE and NDE).
+$$INT = NIE - PIE =TDE - NDE$$Our focal interest in this illustration is
+estimating NIE and NDE. Please read
+[\@vanderweele_unification_2014](https://journals.lww.com/epidem/fulltext/2014/09000/a_unification_of_mediation_and_interaction__a.19.aspx)
+for various decompositions of the total effect.
+
+## 3. Identification Assumptions
+
+As the causal effects are defined under the counterfactual term,
+researchers must relate unobserved quantities to observed data
+[@heckman_econometric_2007]. This process is called identification. Only
+when counterfactual outcomes are associated with observable data from
+the population, we can identify effects of interest for a specific
+population [@hong_causality_2015]. This holds true even though we cannot
+observe the counterfactual outcomes.To identify causal effects, we need
+the following identification assumptions. Please read
+[\@imai_identification_nodate](https://projecteuclid.org/journals/statistical-science/volume-25/issue-1/Identification-Inference-and-Sensitivity-Analysis-for-Causal-Mediation-Effects/10.1214/10-STS321.full)
+to better understand the identification assumptions.
+
+***Sequential Ignorability Assumptions***
+
+In the following, the treatment value ($t$ and $t'$), is either 0 or 1
+and $t$ can be equal or unequal to $t'$. $m$ is the value that the
+potential mediator takes.
+
+***1. Strong ignorability of the treatment***
+
+Part of the strong ignorability of the treatment assumption requires
+that\
+$$\{Y_{i}(t',m),M_{i}(t)\} ⫫ T_{i}|\mathbf{X_{i}}=x$$where
+$\mathbf{X_{i}}$ is a vector of observed pre-treatment covariates.
+
+This assumption entails that all potential depression levels and
+potential employment status are independent of the LFA assignment given
+the observed pre-treatment confounders. This assumption should hold
+because the LFA assignment is randomized in this study. In practice,
+researchers should check for balance in case of unlucky randomization or
+if there are attrition issues.
+
+Further the positivity assumption is a part of the identification
+assumption. The assumption entails that within levels of pre-treatment
+covariates, every individual has non-zero probability of receiving each
+treatment assignment. $$0<Pr(T_{i}=t|\mathbf{X_{i}}=x)<1$$ where
+$t = 0, 1$. The positivity assumption holds in this study where the
+treatment is randomized.
+
+***2. Strong ignorability of the mediator***
+
+Similarly, part of the strong ignorability of the mediator assumption
+requires that
+
+$$Y_{i}(t',m)⫫M_{i}(t)|T_{i}=t,\mathbf{X_{i}}=x$$ where $t=0, 1$, and
+$\mathbf{X_{i}}$ is a vector of observed pre-treatment covariates.
+
+This assumption entails that potential depression levels are independent
+of the potential employment status given the observed pre-treatment
+confounders within each treatment condition or across treatment
+conditions. This assumption may not be satisfied because the employment
+status was not randomized even if the LFA assignment was randomized.
+Thus, researchers have to collect as many pre-treatment confounders as
+possible to meet the assumption. The strong ignorability of the mediator
+require two assumptions.
+
+::: {style="text-indent: 2em;"}
+***1) No unmeasured pre-treatment confounders.*** Even after controlling
+for pre-treatment confounders, there might be unmeasured pre-treatment
+variables that confound the relationship between the outcome and
+mediator variables [@imai_general_nodate]. If there is an unmeasured
+pre-treatment confounder of the mediator-outcome relationship, the
+ignorability of the mediator assumption will be violated. Sensitivity
+analysis is necessary for assessing the robustness of the results to a
+potential violation of the assumption: no unmeasured pre-treatment
+confounders.
+:::
+
+::: {style="text-indent: 2em;"}
+***2) No post-treatment confounders.*** The assumption of no
+post-treatment confounders may be difficult to meet. In reality, it is
+plausible that the confounder of the mediator-outcome relationship is
+affected by the treatment. However, without additional assumptions,
+researchers cannot control for those post-treatment confounders even if
+they are measured [@imai_general_nodate]. Recently, there has been a
+methodological development to relax this assumption. Please read
+[\@hong_posttreatment_2023](https://academic.oup.com/biometrics/article/79/2/1042/7513922?login=false),
+[\@daniel_causal_2015](https://academic.oup.com/biometrics/article/71/1/1/7511559?login=false),
+and
+[\@nguyen_clarifying_2021](https://psycnet.apa.org/record/2020-52228-001)
+for this discussion.<br>**In this document, we assume that there is no
+post-treatment confounders.**
+:::
+
+Furthermore, the positivity assumption should also hold for the
+mediator. Within levels of pre-treatment covariates and under each
+treatment assignment condition, every individual has a nonzero
+probability of receiving each employment value (either 0 or 1). The
+randomization does not automatically ensure a non-zero probability of
+receiving each mediator value within levels of pre-treatment covariates
+and under each treatment assignment condition. Checking the overlap
+between employed and unemployed within each treatment group is necessary
+to test if this assumption holds.
+
+$$0<Pr(M_{i}(t)=m|T_{i}=t,\mathbf{X_{i}}=x)<1$$
+
+where $t=0, 1$, and $m=0, 1$.
+
+Under assumptions of sequential ignorability assumptions, the defined
+causal effects can be identified. Please read
+[\@imai_identification_nodate](https://projecteuclid.org/journals/statistical-science/volume-25/issue-1/Identification-Inference-and-Sensitivity-Analysis-for-Causal-Mediation-Effects/10.1214/10-STS321.full)
+for the proof of the identification.
+
+## 4. Causal Mediation Analysis Approaches
+
+There are four general approaches for causal mediation analysis: (1)
+regression-based approach; (2) simulation-based approach; (3)
+weighting-based approach; and (4) imputation based approach. This
+section provides overviews of the different approaches and provides R
+code example on how to implement these approaches and extract the
+results for NIE and NDE. We also note the package used to implement each
+of the approaches and note what type of variables are supported, what
+type of interaction terms are supported, whether the package includes
+sensitivity analysis, and whether it supports sampling weights.
+
+## 4.1. Regression-based approach
+
+A regression-based causal mediation analysis estimates the parameters of
+two regression equations (mediator and outcome models) and subsequently
+use these parameters to estimate the causal effects
+[@valente_causal_2020]. This method is an extension of the traditional
+path analysis method but improved to allow for treatment by mediator
+interaction effects. Standard errors of direct and indirect effects are
+calculated by delta method or bootstrapping. See Appendix 1 for details
+of the estimation method.
+
+The `CMAverse` package [@CMAverse] used here to demonstrate this method
+is an extension of the one proposed by @valeri_mediation_2013 and
+@valeri_sas_2015 under [SAS
+macro](https://pubmed.ncbi.nlm.nih.gov/25643116/). Please read [explore
+the website for CMAverse](https://bs1125.github.io/CMAverse/ "CMAverse")
+for different combinations of mediator and outcome model types
+available.
+
+#### Variable types:
+
+-   Mediator: Continuous/Binary
+
+-   Outcome: Continuous/Binary
+
+#### Interaction terms:
+
+-   T-by-M Interactions- Yes
+
+-   T-by-X interaction- ?
+
+-   M-by-X interaction- ?
+
+#### Sensitivity analysis:
+
+-   Available for assessing the role of an unmeasured pre-treatment
+    confounder and measurement error
+
+#### Sampling weight:
+
+-   Yes
+
+#### Illustration example:
+
+Below is the code to run the regression-based approach using the
+`CMAverse` package. Using the `cmest()` function we specify the data,
+outcome, exposure (treatment), mediator value, and pre-treatment
+covariates. In the code below, we have commented what each of the
+arguments mean.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(CMAverse)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+reg_res <- cmest(data = Riverside, # the dataset
+                 model = "rb", # method rb means regression based
+                 outcome = "trunc_dep12sm2", # name of the outcome
+                 exposure = "treat", # name of treatment indicator
+                 mediator = "emp", # name of the mediator
+                 basec = c("emp_prior","pqtrunc50","pqtrunc51","pqtrunc52","pqtrunc53",
+                          "pqtrunc30","hispanic","pqtrunc49","nevmar","AFDC3660",
+                          "pqtrunc25","nohsdip"), # pre-treatment confounders 
+                 EMint = TRUE, # exposure/treatment x mediator interaction
+                 mreg = list("logistic"), # model for the mediator
+                 yreg = "linear",  # model for the outcome
+                 astar = 0, # value for control group for treatment
+                 a = 1, # value for the treatment group for treatment 
+                 mval = list(1), # value at which mediator is controlled
+                 estimation = "paramfunc", # method to estimate causal effect
+                 inference = "delta") # method to estimate standard errors. 
+```
+
+The result output has a lot of information. The code below shows how to
+extract the NDE and NIE. The NDE is stored as `"pnde"` and NIE is stored
+as `"tnie"`.
+
+```{r}
+reg_res_clean <- data.frame(
+      param = c("Natural Direct Effect", "Natural Indirect Effect"),
+      estimate = reg_res$effect.pe[c("pnde", "tnie")],
+      se = reg_res$effect.se[c("pnde", "tnie")],
+      pval = reg_res$effect.pval[c("pnde", "tnie")]
+    ) %>%
+  mutate(method = "Regression") %>%
+  dplyr::select(method, everything())
+
+rownames(reg_res_clean) <- NULL
+
+reg_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+To learn more about CMAverse package see
+<https://bs1125.github.io/CMAverse/reference/cmest.html#arguments> and
+<https://bs1125.github.io/CMAverse/articles/quickstart.html>.<br> As the
+[Qin
+(2024)](https://link.springer.com/article/10.1007/s12564-024-09962-5 "Qin paper")
+highlighted, there is another R package called
+[`regmedint`](https://kaz-yos.github.io/regmedint/) for the
+regression-based causal mediation analysis [@regmedint]. The package is
+still new and looks like still underdeveloped.
+
+## 4.2. Simulation-based approach
+
+A simulation-based approach for causal mediation analysis based on
+[\@imai_general_nodate](https://imai.fas.harvard.edu/research/files/BaronKenny.pdf "Imai paper")
+is a general approach that allows mediator and outcome models to be
+either parametric (e.g., regression), semi-parametric (e.g., generalized
+additive model) or nonparametric. These mediator and outcome models are
+used to simulate the potential outcomes. Read page 5 of
+[\@tingley_mediation_2014](https://imai.fas.harvard.edu/research/files/mediationR2.pdf "Tingley's paper")
+for different combinations of mediator and outcome model types.<br> Read
+page 21 of
+[\@tingley_mediation_2014](https://imai.fas.harvard.edu/research/files/mediationR2.pdf "Tingley's paper")
+for a completely non-parametric approach.
+
+There are two algorithms for estimation and inference according to
+[@imai_general_nodate].
+
+-   Monte Carlo method (this algorithm can be used with any parametric
+    models)
+
+    -   Step 1. Fit models for the observed outcome and mediator
+        variables.
+
+    -   Step 2. Simulate model parameters from their sampling
+        distribution.
+
+    -   Step 3. Repeat the following three steps:
+
+        -   (a)simulate the potential values of the mediator,
+
+        -   \(b\) simulate the potential outcomes given the simulated
+            values of the mediator,
+
+        -   \(c\) compute the causal mediation effects.
+
+    -   Step 4. Compute summary statistics such as point estimates and
+        confidence intervals
+
+-   Bootstrapping method (this is applicable to both parametric and
+    nonparametric models)
+
+    -   Step 1. For each of the bootstrapped samples, repeat the
+        following steps:
+
+        -   \(a\) fit models for the observed and mediator variables,
+
+        -   \(b\) simulate the potential values of the mediator,
+
+        -   \(c\) simulate the potential outcomes given the simulated
+            values of the mediator,
+
+        -   \(d\) compute the causal mediation effects.
+
+    -   Step 2. Compute summary statistics such as point estimates and
+        confidence intervals
+
+The default algorithm is the Monte Carlo method, but the bootstrapping
+method can be used by specifying `boot=TRUE`. The Monte Carlo method is
+much more computationally efficient
+([\@imai_general_nodate](https://imai.fas.harvard.edu/research/files/BaronKenny.pdf "Imai paper")).
+**The example below shows the Monte Carlo estimation and inference
+method for regression-based mediator and outcome models.** Please see
+Appendix 1 to learn more about the difference between the
+regression-based approach introduced in Section 4.1. and
+simulation-based approach for regression-based models in Section 4.2.
+
+#### Variable types:
+
+-   Mediator: Continuous/Binary
+
+-   Outcome: Continuous/Binary
+
+#### Interaction terms:
+
+-   T-by-M Interactions- Yes
+
+-   T-by-X interaction- Yes
+
+-   M-by-X interaction- Yes
+
+#### Sensitivity analysis:
+
+-   Available for assessing the role of an unmeasured pre-treatment
+    confounder. If the mediator model is binary, the probit model should
+    be used instead of the logit model.
+
+#### Sampling weight:
+
+-   Yes
+
+#### Illustration example:
+
+Below is the code to run the simulation-based approach using the
+`mediation` package [@mediation].
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(mediation)
+```
+
+First we specify a logistic model for the the mediator model using
+`glm()` and specifying the family as `"logit"`.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+#Mediator model
+l_m <- glm(emp ~ treat + emp_prior + pqtrunc50 + pqtrunc51 + pqtrunc52 + pqtrunc53 + 
+             pqtrunc30 + hispanic + pqtrunc49 + nevmar + AFDC3660 + pqtrunc25 + nohsdip, 
+           data = Riverside, family = binomial("logit")) 
+
+```
+
+Then we specify a linear regression model for the outcome model using
+`lm().` Note that the outcome model includes treatment by mediator
+interaction.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+#Outcome model
+l_y <- lm(trunc_dep12sm2 ~ treat * emp + emp_prior + pqtrunc50 + pqtrunc51 + 
+            pqtrunc52 + pqtrunc53 + pqtrunc30 + hispanic + pqtrunc49 + nevmar + 
+            AFDC3660 + pqtrunc25 + nohsdip, 
+          data = Riverside) 
+```
+
+Then we run the `medation::mediate()` function inputting the mediator
+and outcome model and specifying what our treatment and mediator
+variables are. We set a seed to that we get the same results when
+running the function again.
+
+```{r}
+set.seed(20240919) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l_m, l_y, treat = "treat", mediator = "emp")
+```
+
+Here is the summary of the results:
+
+```{r}
+summary(med)
+```
+
+You can retrieve the NIE and NDE using:
+
+```{r}
+sim_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(med$z0, med$d1),
+    pval = c(med$z0.p, med$d1.p)) %>%
+  mutate(method = "Simulation") %>%
+  dplyr::select(method, everything())
+
+sim_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+To learn more about mediation package see
+<https://cran.r-project.org/web/packages/mediation/mediation.pdf>.
+
+## 4.3. Weighting-based approach
+
+A weighting-based causal mediation approach uses the
+ratio-of-mediator-probability weighting (RMPW)
+[\@hong_ratio_2015](https://cepa.stanford.edu/sites/default/files/workshops/Hong_Deutsch_Hill_JEBS2015.pdf "Hong's paper")
+. The weighting based method only relies on the mediator model. RMPW
+essentially uses propensity score weighting to transform a treated
+individuals' mediator value to resemble that under the control condition
+within levels of pre-treatment covariates, so that the counterfactual
+quantity can be related to the observed outcome of the treated group.
+The same transformation applies to an individual's mediator value in a
+control condition. RMPW does not require an outcome model for
+estimation.
+
+There are two packages for a weighting-based method that we will review
+here:
+
+### 4.3.1. rmpw package
+
+The first package is the `rmpw` package [@rmpw]. The method implemented
+in the `rmpw` package follows two steps:
+
+-   Step 1: Estimate the propensity score for the mediator via a
+    mediator model, based on which a weight is constructed.
+
+-   Step 2: Estimate each causal effect by applying the estimated
+    weight. Each effect can be directly estimated via a weighted mean
+    contrast of the observed outcome. Instead, researchers can control
+    for covariates in the outcome model to improve the estimation
+    efficiency.
+
+#### Variable types:
+
+-   Mediator: Binary only
+
+-   Outcome: Continuous/Binary
+
+-   Treatment has to be randomized.
+
+#### Interaction terms:
+
+-   T-by-M Interactions- Yes
+
+-   T-by-X interaction- ?
+
+-   M-by-X interaction- No
+
+#### Sensitivity analysis:
+
+-   Available for assessing the role of an unmeasured pre-treatment and
+    post-treatment confounder.
+
+-   Readers who are interested in checking overlapping and balances
+    should refer to the Appendix 2 and 3.
+
+#### Sampling weight:
+
+-   No
+
+#### Illustration example:
+
+Below we walk through how to estimate the NIE and NDE using the `rmpw`
+package. We use the `rmpw::rmpw()` function and specify the data,
+treatment, mediator, outcome, the variables that go into the mediator
+model and outcome model, and the decomposition of the total that we
+want.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(rmpw)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+rmpw_res <- rmpw(data = Riverside, # data
+                 treatment = "treat", # name of treatment
+                 mediator = "emp", # name of mediator
+                 outcome = "trunc_dep12sm2", # name of outcome 
+                 propensity_x = c("emp_prior","pqtrunc50","pqtrunc51","pqtrunc52",
+                                  "pqtrunc53","pqtrunc30","hispanic","pqtrunc49","nevmar",
+                                  "AFDC3660","pqtrunc25","nohsdip"), # mediator covariates
+                 outcome_x = c("emp_prior","pqtrunc50","pqtrunc51","pqtrunc52","pqtrunc53",
+                               "pqtrunc30","hispanic","pqtrunc49","nevmar","AFDC3660",
+                               "pqtrunc25","nohsdip"), # outcome covariates
+                 decomposition = 1) # decomposition of the total effect
+```
+
+```{r}
+rmpw_res
+```
+
+The above output is the outcome model fitting result controlling for a
+vector of covariates. See [**slide
+14**](https://bpb-us-w2.wpmucdn.com/voices.uchicago.edu/dist/c/253/files/2016/09/RMPW-program-manual-28v9t52.pdf "rmpw slide")
+for the outcome model.
+
+Below is the code to extract the results for NIE and NDE:
+
+```{r}
+rmpw_res_clean <- rmpw_res %>%
+  dplyr::select(-5) %>%
+  rownames_to_column("param") %>%
+  filter(param %in% c("Natural Direct Effect", "Natural Indirect Effect")) %>%
+  mutate(method = "RMPW (rmpw)") %>%
+  dplyr::select(method, param, estimate = Estimate, se = Std.Error) %>%
+  mutate_at(vars(estimate, se), as.numeric) 
+
+rmpw_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+To learn more about rmpw package see
+<https://cran.r-project.org/web/packages/rmpw/rmpw.pdf>.
+
+### 4.3.2. medflex package
+
+The other package to estimate RMPW is the `medflex` package [@medflex].
+RMPW estimation under the `medflex` package follows the following three
+steps.
+
+-   Step 1: Estimate the propensity score for the mediator via a
+    mediator model, based on which a weight is constructed.
+
+-   Step 2: Weigh each individual by RMPW and obtain an individual's
+    estimated counterfactual outcome in the expanded data.
+
+-   Step 3: Estimate each causal effect by fitting a natural effect
+    model (conditional mean models for nested counterfactuals) to the
+    expanded data. The natural effect model allows users to model NDE
+    and NIE simultaneously. Read page 483 of
+    [\@schuster_causal_2023](https://www.tandfonline.com/doi/full/10.1080/10705511.2022.2104287 "Schuster's paper")
+    for the natural effect model.
+
+Step 1 is the same as Step 1 for the `rmpw`package, but the latter
+process is different. As the expanded data is created, the number of
+observations that is used for causal effect estimation doubles.
+
+#### Variable types:
+
+-   Mediator: Continuous/Binary
+
+-   Outcome: Continuous/Binary<br>
+
+#### Interaction terms:
+
+-   T-by-M Interactions- Yes
+
+-   T-by-X interaction- Yes
+
+-   M-by-X interaction- Yes
+
+#### Sensitivity analysis:
+
+-   No sensitivity analysis tool available according to [a medflex
+    manual](https://cran.r-project.org/web/packages/medflex/vignettes/medflex.pdf "Medflex manual").
+
+#### Sampling weight:
+
+-   No
+
+#### Illustration example:
+
+Below we walk through how to estimate the NIE and NDE using the
+`medflex` package. We first fit a mediation model regressing the
+mediator on the covariates using the `glm()` function and specifying the
+family as logit.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(medflex)
+```
+
+```{r}
+med_fit <- glm(emp ~ factor(treat) + emp_prior + pqtrunc50 + pqtrunc51 + pqtrunc52 + 
+                 pqtrunc53 + pqtrunc30 + hispanic + pqtrunc49 + nevmar + AFDC3660 + 
+                 pqtrunc25 + nohsdip, 
+               family = binomial("logit"), 
+               data = Riverside)
+```
+
+We then input the mediation model into the `medflex::neWeight()`
+function to get an expanded dataset with the RMPW weights.
+
+```{r}
+exp_data <-neWeight(med_fit)
+head(exp_data,4)
+```
+
+The `exp_data` is the expanded dataset with missing counterfactual
+outcomes. `treat0` and `treat1` correspond to hypothetical exposure
+values $x$ and $x^*$, respectively for $Y_{i}(x, M_{i}(x^*))$. For the
+first row for individual 1, $treat0 = treat1 = 1$. The value for the
+outcome variable, `trunc_dep12sm2,` is equivalent to $Y_1(1, M_1(1))$.
+When $treat0 =1$ and $treat1=0$ for individual 1, `trunc_dep12sm2` is
+$Y_1(1, M_1(0))$. This is the counterfactural outcome expanded by the
+weights from the mediator model.
+
+The bottom part of `exp_data` below shows each estimate of
+$Y_i(0, M_i(0))$ and $Y_i(0, M_i(1))$.
+
+```{r}
+tail(exp_data,4)
+```
+
+Please read [pages 11-12](#0 "medflex") of this paper on the `medflex`
+package to better understand the expanded dataset for RMPW.
+
+Below is the code to extract the RMPW weights from the `exp_data`.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+w <- weights(exp_data)
+head(w, 10)
+```
+
+Now, we use the `medflex::neModel()` function to estimate the NIE and
+NDE:
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+ne_mod <- neModel(trunc_dep12sm2 ~ treat0*treat1  +  emp_prior + pqtrunc50 + pqtrunc51 +
+                   pqtrunc52 + pqtrunc53 + pqtrunc30 + hispanic + pqtrunc49 + nevmar + 
+                   AFDC3660 + pqtrunc25 + nohsdip, 
+                 amily = gaussian(), 
+                 expData = exp_data)
+```
+
+```{r}
+summary(ne_mod)
+```
+
+The summary table shows the results of the natural effect model with
+bootstrap standard errors along with corresponding Wald-type z
+statistics and p values. Here, the estimate for `treat01` is NDE (PDE),
+and the estimate for `treat11` corresponds to the PIE, and the estimate
+for `treat01:treat11` is the interaction term.
+
+Below is the code to extract the NDE and NIE estimates:
+
+```{r}
+rmpw_medflex_res <- summary(neEffdecomp(ne_mod))
+
+rmpw_medflex_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(rmpw_medflex_res$test$coefficients["pure direct effect"],
+                 rmpw_medflex_res$test$coefficients["total indirect effect"]),
+    se = c(rmpw_medflex_res$test$sigma["pure direct effect"], 
+           rmpw_medflex_res$test$sigma["total indirect effect"]),
+    pval = c(rmpw_medflex_res$test$pvalues["pure direct effect"], 
+             rmpw_medflex_res$test$pvalues["total indirect effect"])
+  ) %>%
+  mutate(method = "RMPW (medflex)") %>%
+  dplyr::select(method, everything())
+
+rownames(rmpw_medflex_res_clean) <- NULL
+
+rmpw_medflex_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+To learn more about medflex package see
+<https://cran.r-project.org/web/packages/medflex/vignettes/medflex.pdf>
+
+## 4.4. Imputation-based approach
+
+An imputation-based approach estimates causal effects by imputing the
+unobserved potential outcome by utilizing the outcome model
+[@steen_medflex_2017].
+
+The imputation-based approach follows these three steps:
+
+-   Step 1: Fit the outcome model.
+
+-   Step 2: Impute unobserved potential outcomes using the outcome model
+    in the expanded data.
+
+-   Step 3: Estimate causal effects by fitting a natural effect model to
+    the expanded dataset.
+
+The imputation-based model does not rely on an mediator model.
+
+#### Variable types:
+
+-   Mediator: Continuous/Binary
+
+-   Outcome: Continuous/Binary
+
+#### Interaction terms:
+
+-   T-by-M Interactions- Yes
+
+-   T-by-X interaction- Yes
+
+-   M-by-X interaction- Yes
+
+#### Sensitivity analysis:
+
+-   No sensitivity analysis tool available according to [a medflex
+    manual](https://cran.r-project.org/web/packages/medflex/vignettes/medflex.pdf "Medflex manual").
+
+#### Sampling weight:
+
+-   No
+
+#### Illustration example:
+
+Below we walk through how to estimate the NIE and NDE using the
+`medflex` package. We use the `medflex::neImpute()` function create an
+expanded dataset with imputed potential outcomes using the outcome
+model. Note the outcome model specified in the function includes and
+treatment by mediator interaction term and also note that the treatment
+is converted into a factor variable.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(medflex)
+```
+
+```{r}
+imp_data <- neImpute(trunc_dep12sm2 ~ factor(treat)*emp + emp_prior + pqtrunc50 + 
+                      pqtrunc51 + pqtrunc52 + pqtrunc53 + pqtrunc30 + hispanic + 
+                      pqtrunc49 + nevmar + AFDC3660 + pqtrunc25 + nohsdip,
+                    family = gaussian, 
+                    data = Riverside)
+```
+
+Here is what the imputed data looks like:
+
+```{r}
+head(imp_data)
+```
+
+The above `imp_data` is the similar expanded dataset we go for the RMPW
+approach under `medflex`. In contrast to the weighting-based approach,
+data expansion only requires `treat0` to take on values different from
+the observed exposure to enable estimation of natural direct and
+indirect effects. When `treat0=treat1=1` as the first row,
+`trunc_dep12sm2` is the observed outcome for $Y_1 = Y_1(1, M_1)$\
+When $treat0=0$ and $treat1=1$ as the second row, `trunc_dep12sm2` is
+the imputed counterfactural outcome $\hat{Y_1}(0, M_1)$. Such a
+counterfactual outcome is imputed by using fitted values
+$$ \hat{E}(Y |T = t, M, C) $$based on the imputation model for the
+outcome mean, with treatment set to $t$ and with mediator $M$ and
+baseline covariates $C$ set to their observed values. Please read
+[**page 16**](#0 "medflex") **of this paper on the medflex package** to
+better understand this expanded dataset for imputation-based approach.
+
+Now, we use the `medflex::neModel()` function to estimate the NIE and
+NDE. We specify `se = "boot"` to get bootstrapped standard errors.
+
+```{r}
+#| echo: true
+#| results: "hide"
+ne_mod_imp <- neModel(trunc_dep12sm2 ~ treat0 * treat1 + emp_prior + pqtrunc50 + pqtrunc51+
+                        pqtrunc52 + pqtrunc53 + pqtrunc30 + hispanic + pqtrunc49 + nevmar + 
+                        AFDC3660 + pqtrunc25 + nohsdip, 
+                      family = gaussian, 
+                      expData = imp_data, 
+                      se = "boot")
+```
+
+```{r}
+summary(ne_mod_imp)
+```
+
+The summary table shows the results of the natural effect model with
+bootstrap standard errors along with corresponding Wald-type z
+statistics and p values. The estimates are similar to the one we got for
+the RMPW approach using `medflex`.
+
+Below is the code to extract the NDE and NIE estimates:
+
+```{r}
+
+imp_res <- summary(neEffdecomp(ne_mod_imp))
+
+imp_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(imp_res$test$coefficients["pure direct effect"], 
+                 imp_res$test$coefficients["total indirect effect"]),
+    se = c(imp_res$test$sigma["pure direct effect"], 
+           imp_res$test$sigma["total indirect effect"]),
+    pval = c(imp_res$test$pvalues["pure direct effect"], 
+             imp_res$test$pvalues["total indirect effect"])
+  )  %>%
+  mutate(method = "Imputation") %>%
+  dplyr::select(method, everything())
+
+rownames(imp_res_clean) <- NULL
+
+imp_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+To learn more about `medflex` package, please see
+<https://cran.r-project.org/web/packages/medflex/vignettes/medflex.pdf>
+
+## Summary of NDE and NIE Estimates
+
+The table below shows the NDE and NIE estimates from all the approaches
+we examined:
+
+```{r, echo = F, warning = F, message = F}
+all_res <- bind_rows(reg_res_clean,
+          sim_res_clean, 
+          rmpw_res_clean,
+          rmpw_medflex_res_clean, 
+          imp_res_clean) %>%
+  mutate(all_est = paste0(round(estimate, 3), " (SE: ", round(se, 3), ")")) %>%
+  dplyr::select(method, param, all_est) %>%
+  spread(method, all_est) %>%
+  dplyr::select(param, Regression, Simulation, `RMPW (rmpw)`, `RMPW (medflex)`, Imputation)
+
+all_res %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+**Comparison of approaches:**
+
+RMPW and imputation-based approaches are more robust to model
+specifications than regression-based and simulation-based approaches
+because RMPW does not rely on an outcome model and the imputation-based
+approach does not rely on an mediator model. However, these two
+approaches are less efficient. Currently, regression (`CMAverse`),
+simulation (`mediation`), and RMPW(`rmpw`) approaches provide tools to
+conduct sensitivity analysis but the `medflex` package (RMPW and
+Imputation) does not offer tools for sensitivity analysis. Sampling
+weights are added to `CMAverse` and `mediation` packages. Two-level
+multilevel mediation analysis can be implemented for mediation.
+
+## Appendix
+
+### A1. Difference between the regression-based approach introduced in 4.1. and simulation-based approach for regression-based models in 4.2.
+
+The simulation-based approach in described in Section 4.2. is general
+and it can be used for parametric and non-parametric models.
+Simulation-based approach can be used for regression-based mediator and
+outcome models. How is that approach different from the regression-based
+approach introduced in Section 4.1.?
+
+Suppose we are interested in estimating
+$\delta_{NIE} = E[Y_i (1,M_i (1))] - E[Y_i (1,M_i (0))]$. Both methods
+fit the same mediator and outcome models first. Assume that the mediator
+and outcome variables are continuous here.
+
+The mediator model is:
+
+$M_i = \beta_0^m + \beta_t^m T_i + \mathbf{X_i} \mathbf{\beta_x^m} + \varepsilon_{mi}, \quad \varepsilon_{mi} \sim N(0, \sigma^2)$
+
+The outcome model is:
+
+$Y_i = \beta_0^y + \beta_t^y T_i + \beta_m^y M_i + \beta_{tm}^y T_i M_i + \mathbf{X_i} \mathbf{\beta_x^y} + \varepsilon_{yi}, \quad \varepsilon_{yi} \sim N(0, \sigma^2)$
+
+The regression-based approach involves the following:
+
+1.  Obtaining point estimates of NIE by using the estimand
+    $\delta_{NIE} = \left( \hat{\beta}_m^y + \hat{\beta}_{tm}^y \right) \hat{\beta}_t^m$
+    by plugging in regression coefficients estimated from the above
+    mediator and outcome models [@valeri_mediation_2013]. [The appendix
+    of Valeri and VanderWeele
+    (2013)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3659198/)
+    proved the reason that this estimand can predict the expectation of
+    each potential outcome based on the mediator and outcome models.
+2.  Use the delta or bootstrapping method to calculate the confidence
+    interval.
+
+Simulation-based approach (Monte Carlo method) involves the following:
+
+1.  Simulate random draws of the regression coefficients from their
+    sampling distribution.
+
+2.  Simulate random draws of the potential values of the mediators given
+    the simulated regression coefficients for each individual.
+
+3.  Simulate random draws of the potential outcomes given the simulated
+    values of the potential mediators for each individual.<br>
+
+4.  Compute $\delta_{NIE}$ by taking the average difference between
+    $E[Y_i (1,M_i (1))]$ and $E[Y_i (1,M_i (0))]$.
+
+5.  Compute the point estimate and the confidence interval of
+    $\delta_{NIE}$ from the distribution of $\delta_{NIE}$.
+
+*The simulation-based approach does not use*
+$\delta_{NIE} = \left( \hat{\beta}_m^y + \hat{\beta}_{tm}^y \right) \hat{\beta}_t^m$
+to estimate.
+
+### A2. Check overlapping of propensity scores between two mediator conditions for each treatment assignment
+
+The code is for checking overlap of propensity scores estimated using
+the `rmpw` package. Checking the overlap is helpful to assess if the
+positivity assumption for the mediator is a valid assumption.
+
+```{r}
+# Fit a propensity score model for the mediator in the treatment group 
+data1 <- Riverside[Riverside$treat == 1, ] # extract treatment group from the original data
+
+l1 <- glm(emp ~ treat + emp_prior + pqtrunc50 + pqtrunc51 + pqtrunc52 + pqtrunc53 + 
+            pqtrunc30 + hispanic + pqtrunc49 + nevmar + AFDC3660 + pqtrunc25 + nohsdip, 
+          data = data1, 
+          family = binomial("logit"))
+
+data1$logit_p <- predict(l1, type = "link") # save the logit propensity score
+
+# Fit a propensity score model for the mediator in the control group
+data0 <- Riverside[Riverside$treat == 0, ] # extract control group from the original data
+
+l0 <- glm(emp ~ treat + emp_prior + pqtrunc50 + pqtrunc51 + pqtrunc52 + pqtrunc53 + 
+            pqtrunc30 + hispanic + pqtrunc49 + nevmar + AFDC3660 + pqtrunc25 + nohsdip, 
+          data = data0, 
+          family = binomial("logit"))
+
+data0$logit_p <- predict(l0, type = "link") # save the logit propensity score
+
+# Combine the two separate data with the logit propensity score
+Riverside <- rbind(data1, data0)
+```
+
+```{r}
+# Overlapping in distributions of logit propensity score between M = 1 and M = 0 in the treatment group
+overlap1 <- ggplot(data1, aes(x = logit_p, fill = as.factor(emp))) +       
+    geom_density(alpha = .5) +     
+    labs(x = "Logit Propensity Scores", y = "Density", fill = "") +     
+    theme_bw() +  
+    ggtitle("Overlap Treatment")
+
+# Overlapping in distributions of logit propensity score between M = 1 and M = 0 in the control group
+overlap0 <- ggplot(data0, aes(x = logit_p, fill = as.factor(emp))) +     
+    geom_density(alpha = .5) +     
+    labs(x = "Logit Propensity Scores", y = "Density", fill = "") +     
+    theme_bw() +  
+    ggtitle("Overlap Control")
+```
+
+```{r}
+# Display the two plots side by side
+plot_grid(overlap1, overlap0)
+```
+
+The left plot shows the overlapping in logit propensity scores of the
+mediator between $M = 1$ and $M = 0$ in the treatment group while the
+right plot shows the overlapping in logit propensity scores of the
+mediator between $M = 1$ and $M = 0$ in the control group. The overlap
+of the logit propensity scores between $M = 1$ and $M = 0$ in both
+treatment and control groups indicates that the positivity assumption
+for the mediator is satisfied.
+
+### A3. Check balance of logit propensity scores and covariates between two mediator conditions for each treatment assignment
+
+The code is for a balance check for the `rmpw` package. The balance
+check is useful to check the ignorability assumption of the mediator
+after weighting.
+
+```{r}
+mediator <- "emp" # Let the program know the name of the mediator (string).
+
+# Treatment group
+data1$p <- predict(l1, type = "response") # save the propensity score
+
+# Calculate IPTW for those whose M = 1 in the treatment group
+data1$iptw[data1[, mediator] == 1] <- mean(data1[, mediator] == 1)/data1$p[data1[, mediator] == 1]
+
+# Calculate IPTW for those whose M = 0 in the treatment group
+data1$iptw[data1[, mediator] == 0] <- mean(data1[, mediator] == 0)/ (1 - data1$p[data1[, mediator] == 0])
+
+# Control group
+data0$p <- predict(l0, type = "response") # save the propensity score
+
+# Calculate IPTW for those whose M = 1 in the control group
+data0$iptw[data0[, mediator] == 1] <- mean(data0[, mediator] == 1)/data0$p[data0[, mediator] == 1]
+
+# Calculate IPTW for those whose M = 0 in the control group
+data0$iptw[data0[, mediator] == 0] <- mean(data0[, mediator] == 0)/ (1 - data0$p[data0[, mediator] == 0])
+```
+
+```{r}
+balance <- function(x, data, treatment, mediator){
+  sd.mean.diff.before <- NULL
+  sd.mean.diff <- NULL
+  for(i in 1:length(x)){
+    # balance between M = 1 and M = 0 before weighting
+    mean.1.before <- mean(data[data[, mediator] == 1, x[i]])
+    mean.0.before <- mean(data[data[, mediator] == 0, x[i]])
+    mean.diff.before <- mean.1.before - mean.0.before
+    sd.mean.diff.before <- c(sd.mean.diff.before, mean.diff.before/sd(data[,x[i]]))
+    # balance between M = 1 and M = 0 after weighting
+    mean.1 <- sum(data[,x[i]] * data$iptw * data[, mediator])/sum(data$iptw * data[, mediator])  
+    mean.0 <- sum(data[,x[i]] * data$iptw * (1 - data[, mediator]))/sum(data$iptw * (1 - data[, mediator]))  
+    mean.diff <- mean.1 - mean.0  
+    sd.mean.diff <- c(sd.mean.diff, mean.diff/sd(data[,x[i]]))  
+  }
+  results <- cbind.data.frame(c(sd.mean.diff.before, sd.mean.diff),c(rep("before weighting", length(x)), rep("after weighting", length(x))), c(x, x))
+  colnames(results) <- c("sd.mean.diff", "weighting", "covariates")
+  return(results)
+}
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+# Apply the balance checking function for treatment group
+balance1_results <- balance(x = c("logit_p", "emp_prior","pqtrunc50","pqtrunc51","pqtrunc52","pqtrunc53",
+                                  "pqtrunc30","hispanic","pqtrunc49","nevmar","AFDC3660","pqtrunc25","nohsdip"), 
+                            data = data1, 
+                            treatment = "treat", 
+                            mediator = "emp")
+balance1_results
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+# Apply the balance checking function for control group
+balance0_results <- balance(x = c("logit_p", "emp_prior","pqtrunc50","pqtrunc51","pqtrunc52","pqtrunc53",
+                                 "pqtrunc30","hispanic","pqtrunc49","nevmar","AFDC3660","pqtrunc25","nohsdip"), 
+                           data = data0, 
+                           treatment = "treat", 
+                           mediator = "emp")
+balance0_results
+```
+
+```{r}
+ggplot(balance1_results, aes(sd.mean.diff, covariates)) +
+  geom_point(aes(color = weighting)) +
+  labs(x = "Standardized Mean Differences", y = "") +
+  theme(legend.title=element_blank()) +
+  geom_vline(xintercept=c(-0.25,-0.1,0.1,0.25), linetype="longdash", col = c("red", "blue", "blue", "red")) +
+  xlim(-2.5, 2.5)
+```
+
+The balance checking results show that pre-treatment covariates are well
+balanced within each treatment conditions. Unbalanced covariates and
+logit propensity scores within each treatment conditions are balanced
+after weighting. After the rmpw weighting adjustment, the distribution
+of logit propensity scores and all the covariates are well balanced
+between employed and unemployed within each treatment conditions.

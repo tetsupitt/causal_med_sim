@@ -1,0 +1,681 @@
+---
+title: "Applying Causal Mediation Analysis in the BARR Study"
+author: "Tetsuya Yamada"
+date: "`r Sys.Date()`"
+format:
+  html:
+    toc: true
+    toc-location: left
+    fig-cap-location: top
+    html-math-method: mathml
+    embed-resources: true
+    self-contained-math: true
+description: |
+  Summary of causal mediation analysis in the BARR Study.
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+```{r, warning = FALSE, message = FALSE}
+#| label: load-packages
+#| include: false
+
+library(tidyverse)
+library(palmerpenguins)
+library(diagram)
+library(cowplot)
+library(ggplot2)
+library(kableExtra)
+library(naniar)
+library(Hmisc)
+library(dplyr)
+library(mediation)
+library(rmpw)
+library(medflex)
+library(CMAverse)
+```
+
+# 1. Running Example Data
+
+The example data we use here is from the Building Assets and Reducing Risks (BARR) Validation Study.BARR is a comprehensive, strength-based approach that uses eight interlocking components and focuses on the use of real-time data, building intentional staff-to-staff, staff-to-student, and student-to-student relationships. The BARR study was interested in evaluating the impact of a-year-long implementation of the BARR model on G9 student outcomes in 66 high schools.
+
+The below is a description of the data.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+data <- read.csv("clean_data.csv")
+summary(data)
+```
+
+Here is a summary of variables.
+
+-   Treatment (T):
+
+    -   `Treat`: BARR treatment status (Binary:
+        BARR = 1; control = 0)
+
+-   Mediator (M):
+
+    -   `S1.Expt_std`: Expectations and Rigor (Students believe teachers have high expectations 
+        for their performance, provide clear guidelines, and encourage them to be successful.) (Continuous: Standardized)
+    -   `S3.Spprt_std`: Supportive Relationships (Students feel that their teachers are supportive of their interests 
+        and invested in their emotional well-being) (Continuous: Standardized)   
+
+-   Outcome (Y):
+
+    -   `Perc_Total_std`: Percentage of total core courses earned (Continuous: Standardized)
+
+-   Pre-treatment covariates:
+
+    -   `Female`: Female = 1; otherwise = 0
+
+    -   `Minrty`: Racial Minority = 1; otherwise = 0
+
+    -   `ELL`: ELL status = 1; otherwise = 0
+
+    -   `SPED`: Special education status = 1; otherwise = 0
+
+    -   `FRLP`: Free or reduced lunch status = 1; otherwise = 0
+
+    -   `PreMath_std`: Prior math performance (Continuous: Standardized)
+
+   
+
+# 2. Traditional path-analysis
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(CMAverse)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+reg_res <- cmest(data = data, # the dataset
+                 model = "rb", # method rb means regression based
+                 outcome = "Perc_Total_std", # name of the outcome
+                 exposure = "Treat", # name of treatment indicator
+                 mediator = "S1.Expt_std", # name of the mediator
+                 EMint = FALSE, # exposure/treatment x mediator interaction
+                 mreg = list("linear"), # model for the mediator
+                 yreg = "linear",  # model for the outcome
+                 astar = 0, # value for control group for treatment
+                 a = 1, # value for the treatment group for treatment 
+                 mval = list(1), # value at which mediator is controlled
+                 estimation = "paramfunc", # method to estimate causal effect
+                 inference = "bootstrap") # method to estimate standard errors. 
+```
+
+```{r}
+reg_res_clean <- data.frame(
+      param = c("Natural Direct Effect", "Natural Indirect Effect"),
+      estimate = reg_res$effect.pe[c("pnde", "tnie")],
+      se = reg_res$effect.se[c("pnde", "tnie")],
+      pval = reg_res$effect.pval[c("pnde", "tnie")]
+    ) %>%
+  mutate(method = "Path") %>%
+  dplyr::select(method, everything())
+
+rownames(reg_res_clean) <- NULL
+
+reg_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+# 3. Regression-based approach
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(CMAverse)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+reg_res2 <- cmest(data = data, # the dataset
+                 model = "rb", # method rb means regression based
+                 outcome = "Perc_Total_std", # name of the outcome
+                 exposure = "Treat", # name of treatment indicator
+                 mediator = "S1.Expt_std", # name of the mediator
+                 basec = c("Female","Minrty","ELL","SPED","FRLP","PreMath_std"),
+                 EMint = TRUE, # exposure/treatment x mediator interaction
+                 mreg = list("linear"), # model for the mediator
+                 yreg = "linear",  # model for the outcome
+                 astar = 0, # value for control group for treatment
+                 a = 1, # value for the treatment group for treatment 
+                 mval = list(1), # value at which mediator is controlled
+                 estimation = "paramfunc", # method to estimate causal effect
+                 inference = "bootstrap") # method to estimate standard errors.
+```
+
+
+```{r}
+reg_res_clean2 <- data.frame(
+      param = c("Natural Direct Effect", "Natural Indirect Effect"),
+      estimate = reg_res2$effect.pe[c("pnde", "tnie")],
+      se = reg_res2$effect.se[c("pnde", "tnie")],
+      pval = reg_res2$effect.pval[c("pnde", "tnie")]
+    ) %>%
+  mutate(method = "Regression") %>%
+  dplyr::select(method, everything())
+
+rownames(reg_res_clean2) <- NULL
+
+reg_res_clean2 %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+# 4. Simulation-based approach
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(mediation)
+```
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+#Mediator model
+l_m <- lm(S1.Expt_std ~ Treat + Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, data = data)
+
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+#Outcome model
+l_y <- lm(Perc_Total_std ~ Treat * S1.Expt_std + Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, data = data) 
+```
+
+```{r}
+set.seed(20240919) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l_m, l_y, treat = "Treat", mediator = "S1.Expt_std")
+```
+
+
+```{r}
+summary(med)
+```
+
+
+```{r}
+sim_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(med$z0, med$d1),
+    pval = c(med$z0.p, med$d1.p)) %>%
+  mutate(method = "Simulation") %>%
+  dplyr::select(method, everything())
+
+sim_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+# 5. Weighting-based approach
+rmpw package does not allow researchers to test a continuous mediator. medflex package is used below.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(medflex)
+```
+
+```{r}
+med_fit <- glm(S1.Expt_std ~ factor(Treat) + Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, family=gaussian,data = data)
+```
+
+
+```{r}
+exp_data <-neWeight(med_fit)
+head(exp_data,4)
+```
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+w <- weights(exp_data)
+head(w, 10)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+ne_mod <- neModel(Perc_Total_std ~ Treat0*Treat1  +  Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, family = gaussian(), expData = exp_data)
+```
+
+```{r}
+summary(ne_mod)
+```
+
+
+```{r}
+rmpw_medflex_res <- summary(neEffdecomp(ne_mod))
+
+rmpw_medflex_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(rmpw_medflex_res$test$coefficients["pure direct effect"],
+                 rmpw_medflex_res$test$coefficients["total indirect effect"]),
+    se = c(rmpw_medflex_res$test$sigma["pure direct effect"], 
+           rmpw_medflex_res$test$sigma["total indirect effect"]),
+    pval = c(rmpw_medflex_res$test$pvalues["pure direct effect"], 
+             rmpw_medflex_res$test$pvalues["total indirect effect"])
+  ) %>%
+  mutate(method = "RMPW (medflex)") %>%
+  dplyr::select(method, everything())
+
+rownames(rmpw_medflex_res_clean) <- NULL
+
+rmpw_medflex_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+# 6. Imputation-based approach
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(medflex)
+```
+
+```{r}
+imp_data <- neImpute(Perc_Total_std ~ factor(Treat)*S1.Expt_std + Female + Minrty + ELL + SPED + FRLP + PreMath_std,family = gaussian, data = data)
+```
+
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+ne_mod_imp <- neModel(Perc_Total_std ~ Treat0 * Treat1 + Female + Minrty + ELL + SPED + FRLP + PreMath_std, family = gaussian, expData = imp_data,se = "boot")
+```
+
+```{r}
+summary(ne_mod_imp)
+```
+
+```{r}
+
+imp_res <- summary(neEffdecomp(ne_mod_imp))
+
+imp_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(imp_res$test$coefficients["pure direct effect"], 
+                 imp_res$test$coefficients["total indirect effect"]),
+    se = c(imp_res$test$sigma["pure direct effect"], 
+           imp_res$test$sigma["total indirect effect"]),
+    pval = c(imp_res$test$pvalues["pure direct effect"], 
+             imp_res$test$pvalues["total indirect effect"])
+  )  %>%
+  mutate(method = "Imputation") %>%
+  dplyr::select(method, everything())
+
+rownames(imp_res_clean) <- NULL
+
+imp_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+
+# Summary of NDE and NIE Estimates
+
+The table below shows the NDE and NIE estimates from all the approaches
+we examined:
+
+```{r, echo = F, warning = F, message = F}
+all_res <- bind_rows(reg_res_clean,
+          reg_res_clean2,
+          sim_res_clean, 
+          rmpw_medflex_res_clean, 
+          imp_res_clean) %>%
+  mutate(all_est = paste0(round(estimate, 3), " (SE: ", round(se, 3), ")")) %>%
+  dplyr::select(method, param, all_est) %>%
+  spread(method, all_est) %>%
+  dplyr::select(param, Path,Regression, Simulation, `RMPW (medflex)`, Imputation)
+
+all_res %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+# Replication analysis when a mediator is supportive relationships
+
+## Traditional path-analysis
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(CMAverse)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+reg_res <- cmest(data = data, # the dataset
+                 model = "rb", # method rb means regression based
+                 outcome = "Perc_Total_std", # name of the outcome
+                 exposure = "Treat", # name of treatment indicator
+                 mediator = "S3.Spprt_std", # name of the mediator
+                 EMint = FALSE, # exposure/treatment x mediator interaction
+                 mreg = list("linear"), # model for the mediator
+                 yreg = "linear",  # model for the outcome
+                 astar = 0, # value for control group for treatment
+                 a = 1, # value for the treatment group for treatment 
+                 mval = list(1), # value at which mediator is controlled
+                 estimation = "paramfunc", # method to estimate causal effect
+                 inference = "bootstrap") # method to estimate standard errors. 
+```
+
+```{r}
+reg_res_clean <- data.frame(
+      param = c("Natural Direct Effect", "Natural Indirect Effect"),
+      estimate = reg_res$effect.pe[c("pnde", "tnie")],
+      se = reg_res$effect.se[c("pnde", "tnie")],
+      pval = reg_res$effect.pval[c("pnde", "tnie")]
+    ) %>%
+  mutate(method = "Path") %>%
+  dplyr::select(method, everything())
+
+rownames(reg_res_clean) <- NULL
+
+reg_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+## Regression-based approach
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(CMAverse)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+reg_res2 <- cmest(data = data, # the dataset
+                 model = "rb", # method rb means regression based
+                 outcome = "Perc_Total_std", # name of the outcome
+                 exposure = "Treat", # name of treatment indicator
+                 mediator = "S3.Spprt_std", # name of the mediator
+                 basec = c("Female","Minrty","ELL","SPED","FRLP","PreMath_std"),
+                 EMint = TRUE, # exposure/treatment x mediator interaction
+                 mreg = list("linear"), # model for the mediator
+                 yreg = "linear",  # model for the outcome
+                 astar = 0, # value for control group for treatment
+                 a = 1, # value for the treatment group for treatment 
+                 mval = list(1), # value at which mediator is controlled
+                 estimation = "paramfunc", # method to estimate causal effect
+                 inference = "bootstrap") # method to estimate standard errors.
+```
+
+
+```{r}
+reg_res_clean2 <- data.frame(
+      param = c("Natural Direct Effect", "Natural Indirect Effect"),
+      estimate = reg_res2$effect.pe[c("pnde", "tnie")],
+      se = reg_res2$effect.se[c("pnde", "tnie")],
+      pval = reg_res2$effect.pval[c("pnde", "tnie")]
+    ) %>%
+  mutate(method = "Regression") %>%
+  dplyr::select(method, everything())
+
+rownames(reg_res_clean2) <- NULL
+
+reg_res_clean2 %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+## Simulation-based approach
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(mediation)
+```
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+#Mediator model
+l_m <- lm(S3.Spprt_std ~ Treat + Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, data = data)
+
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+#Outcome model
+l_y <- lm(Perc_Total_std ~ Treat * S3.Spprt_std + Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, data = data) 
+```
+
+```{r}
+set.seed(20240919) # So that the results will stay the same when you run mediate() again.
+med <- mediate(l_m, l_y, treat = "Treat", mediator = "S3.Spprt_std")
+```
+
+
+```{r}
+summary(med)
+```
+
+
+```{r}
+sim_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(med$z0, med$d1),
+    pval = c(med$z0.p, med$d1.p)) %>%
+  mutate(method = "Simulation") %>%
+  dplyr::select(method, everything())
+
+sim_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+## Weighting-based approach
+rmpw package does not allow researchers to test a continuous mediator. medflex package is used below.
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(medflex)
+```
+
+```{r}
+med_fit <- glm(S3.Spprt_std ~ factor(Treat) + Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, family=gaussian,data = data)
+```
+
+
+```{r}
+exp_data <-neWeight(med_fit)
+head(exp_data,4)
+```
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+w <- weights(exp_data)
+head(w, 10)
+```
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+ne_mod <- neModel(Perc_Total_std ~ Treat0*Treat1  +  Female + Minrty + ELL + SPED + FRLP + 
+             PreMath_std, family = gaussian(), expData = exp_data)
+```
+
+```{r}
+summary(ne_mod)
+```
+
+
+```{r}
+rmpw_medflex_res <- summary(neEffdecomp(ne_mod))
+
+rmpw_medflex_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(rmpw_medflex_res$test$coefficients["pure direct effect"],
+                 rmpw_medflex_res$test$coefficients["total indirect effect"]),
+    se = c(rmpw_medflex_res$test$sigma["pure direct effect"], 
+           rmpw_medflex_res$test$sigma["total indirect effect"]),
+    pval = c(rmpw_medflex_res$test$pvalues["pure direct effect"], 
+             rmpw_medflex_res$test$pvalues["total indirect effect"])
+  ) %>%
+  mutate(method = "RMPW (medflex)") %>%
+  dplyr::select(method, everything())
+
+rownames(rmpw_medflex_res_clean) <- NULL
+
+rmpw_medflex_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+## Imputation-based approach
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+#| message: false
+#| warning: false
+library(medflex)
+```
+
+```{r}
+imp_data <- neImpute(Perc_Total_std ~ factor(Treat)*S3.Spprt_std + Female + Minrty + ELL + SPED + FRLP + PreMath_std,family = gaussian, data = data)
+```
+
+
+
+```{r}
+#| echo: true
+#| results: "hide"
+ne_mod_imp <- neModel(Perc_Total_std ~ Treat0 * Treat1 + Female + Minrty + ELL + SPED + FRLP + PreMath_std, family = gaussian, expData = imp_data,se = "boot")
+```
+
+```{r}
+summary(ne_mod_imp)
+```
+
+```{r}
+
+imp_res <- summary(neEffdecomp(ne_mod_imp))
+
+imp_res_clean <- data.frame(
+    param = c("Natural Direct Effect", "Natural Indirect Effect"),
+    estimate = c(imp_res$test$coefficients["pure direct effect"], 
+                 imp_res$test$coefficients["total indirect effect"]),
+    se = c(imp_res$test$sigma["pure direct effect"], 
+           imp_res$test$sigma["total indirect effect"]),
+    pval = c(imp_res$test$pvalues["pure direct effect"], 
+             imp_res$test$pvalues["total indirect effect"])
+  )  %>%
+  mutate(method = "Imputation") %>%
+  dplyr::select(method, everything())
+
+rownames(imp_res_clean) <- NULL
+
+imp_res_clean %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```
+
+
+
+## Summary of NDE and NIE Estimates
+
+The table below shows the NDE and NIE estimates from all the approaches
+we examined:
+
+```{r, echo = F, warning = F, message = F}
+all_res <- bind_rows(reg_res_clean,
+          reg_res_clean2,
+          sim_res_clean, 
+          rmpw_medflex_res_clean, 
+          imp_res_clean) %>%
+  mutate(all_est = paste0(round(estimate, 3), " (SE: ", round(se, 3), ")")) %>%
+  dplyr::select(method, param, all_est) %>%
+  spread(method, all_est) %>%
+  dplyr::select(param, Path,Regression, Simulation, `RMPW (medflex)`, Imputation)
+
+all_res %>%
+  kbl(digits = 3) %>%
+  kable_styling()
+```

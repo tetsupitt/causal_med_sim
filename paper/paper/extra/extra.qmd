@@ -1,0 +1,15 @@
+---
+title: "extra"
+format: html
+editor: visual
+---
+
+For binary mediators, we generated values by predicting the probability of having mediator value of one based on a logistic regression: <!--# here figure out a way to write general equation with X and T -->
+
+$$
+logit(P(M_i = 1|X_i)) = \alpha + \beta X_{i}
+$$
+
+We derived the probability of having mediator value of 1 using an inverse logisic function and then generating a random Bernoulli variable with $P(M_i = 1 | X_i)$ probability of success. The exact functional forms and coefficients used to generate the mediator values are discussed in Appendix X.
+
+We generated either a binary or a continuous mediator. The equations used to generate the outcome values mirror the ones used to generate the mediator values. The design matrix used to generate the outcomes included the mediator values in addition to treatment indicator and the covariates.

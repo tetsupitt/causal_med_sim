@@ -1,0 +1,127 @@
+---
+title: "Simulation Assumptions for Causal Mediation Analysis"
+format: pdf
+editor: visual
+---
+
+## Introduction
+
+This document outlines the assumptions, parameters, and conditions tested in our causal mediation analysis simulation. The goal is to evaluate the recovery of the natural indirect effect (NIE) and natural direct effect (NDE) under various conditions.
+
+## Simulation Assumptions and Parameters
+
+### Participants
+
+We simulate participants with a sample size of (n = 1,000). This sample size is chosen to ensure sufficient power to detect effects and to provide stable estimates for the simulation scenarios.
+
+### Covariates
+
+We use the [Riverside](#0) data available in the rmpw package. The Riverside data contains 694 records and 12 covariates (5 binary and 7 continuous). To create a realistic simulation, we generate simulated data based on the correlation structure and means of the Riverside data. This approach allows us to maintain realistic relationships between variables while providing flexibility in the simulation.
+
+### Treatment (T)
+
+We randomly assign individuals to treatment such that $Pr(T_i = 1) = 0.5$. This equal probability ensures a balanced design, simplifying the interpretation of treatment effects and interactions.
+
+### Mediator (M)
+
+Both continuous and binary mediators will be tested:
+
+\- **Continuous Mediator**: Generated using generalized linear models (GLM).
+
+\- **Binary Mediator**: Generated using logistic regression models.
+
+This approach allows us to explore how different types of mediators impact the causal pathways and the estimation of natural direct and indirect effects.
+
+### Outcome (Y)
+
+Both continuous and binary outcomes will be tested:
+
+\- **Continuous Outcome**: Generated using GLM.
+
+\- **Binary Outcome**: Generated using logistic regression models.
+
+Testing both types of outcomes helps us understand the robustness of our findings across different outcome distributions and modeling approaches.
+
+### Treatment Effect
+
+The treatment effect will be varied to assess its influence on the mediator and outcome. We will use the following levels:
+
+\- **Small**: 0.2
+
+\- **Medium**: 0.5
+
+\- **Large**: 0.8
+
+These levels are informed by what is typically considered small, medium, and large effects in education research. This allows us to evaluate how different magnitudes of treatment effect influence the natural indirect effect (NIE) and natural direct effect (NDE).
+
+### Natural Indirect Effect (NIE)
+
+The NIE represents the effect of the treatment on the outcome that is mediated through the mediator (M). We vary the NIE as follows:
+
+\- **Small**: 0.15
+
+\- **Medium**: 0.4
+
+\- **Large**: 0.6
+
+These values were constructed based on the treatment effect, under the assumption that most of the effect is carried by the NIE.
+
+### Natural Direct Effect (NDE)
+
+The NDE represents the direct effect of the treatment on the outcome that is not mediated by (M). We vary the NDE as follows:
+
+\- **Small**: 0.05
+
+\- **Medium**: 0.1
+
+\- **Large**: 0.2
+
+### Coefficients on Covariates
+
+We used coefficients from logistic and GLM models fit to the Riverside data for both the binary mediator and continuous outcome. Additionally, we generated a continuous mediator and a binary outcome and fit those models to the data. This ensures that our coefficient values are related to real data, thereby enhancing the realism and validity of the simulation.
+
+### Interaction
+
+We will test the presence or absence of treatment × mediator interaction. The interaction coefficient is set to 0.1. This allows us to examine how the combined effect of treatment and mediator influences the outcome.
+
+### Functional Form Deviation
+
+We will test various degrees of functional form deviation in both the mediator and outcome models by inserting interactions among covariates and quadratic terms:
+
+\- **Scenario A**: Linear terms only.
+
+\- **Scenario B**: 3 interactions and 2 quadratic terms.
+
+\- **Scenario C**: 6 interactions and 4 quadratic terms.
+
+These scenarios help us assess the robustness of our models to deviations from the assumed linearity and non-additivity.
+
+### Design
+
+We assume a single-level design with no nesting.
+
+### Total Number of Conditions
+
+In our fully crossed simulation design, we will be testing a total of 72 conditions. This is calculated from the combination of levels for each factor:
+
+\- 2 Mediator types (Continuous, Binary)
+
+\- 2 Outcome types (Continuous, Binary)
+
+\- 3 Treatment Effect levels (Small, Medium, Large) including corresponding NIE and NDE
+
+\- 2 Interaction levels (Presence, Absence)
+
+\- 3 Functional Form Deviation scenarios (A, B, C)
+
+## Evaluation Criteria
+
+The main outcomes of interest are the recovery of the true NIE and NDE. Our evaluation criteria include:
+
+\- **Bias**: The difference between the estimated and true effects.
+
+\- **Root Mean Squared Error (RMSE)**: Measures the average magnitude of the error.
+
+\- **95% Confidence Interval Coverage**: The proportion of simulations where the true effect lies within the estimated confidence interval.
+
+## 

@@ -1,0 +1,2 @@
+load("/Users/tetsuyayamada/Documents/causal_med_sim-main/simulation_study/dgm_params/sim_model_coefficients.rds")
+load("/Users/tetsuyayamada/Documents/causal_med_sim-main/simulation_study/dgm_params/dgm_coefs.RData")
